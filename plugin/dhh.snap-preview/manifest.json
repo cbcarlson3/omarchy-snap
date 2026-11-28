@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "dhh.snap-preview",
+  "name": "Snap preview",
+  "version": "1.1.0",
+  "author": "Chris",
+  "description": "See-through box showing where a dragged window will snap (driven by ~/.config/hypr/snap.lua).",
+  "kinds": [
+    "service"
+  ],
+  "entryPoints": {
+    "service": "SnapPreview.qml"
+  }
+}

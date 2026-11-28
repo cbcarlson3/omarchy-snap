@@ -1,0 +1,848 @@
+#!/usr/bin/env python3
+"""Tests for window snapping (~/.config/hypr/snap.lua).
+
+  snap-test            run both kinds
+  snap-test unit       the pretend-Hyprland tests (~/.config/hypr/snap-test.lua):
+                       instant, and nothing on screen is touched
+  snap-test live       real drags, done by a fake mouse on a throwaway window.
+                       Takes about a minute: keep your hands off the touchpad
+                       and mouse, and do not type, until it says it is done.
+  snap-test live right slow     only the real-drag tests with one of these words in the name
+  snap-test live --shots DIR    also save a screenshot of each preview box
+
+The real-drag tests go through Hyprland exactly like a finger on the touchpad
+would: a fake mouse (the wlr-virtual-pointer protocol) presses on the window's
+titlebar, the titlebar plugin starts the drag, and Hyprland moves the window.
+They check that a drag is never ended early, that the window snaps the moment
+the button is let go, that each zone gives the right box, and that nothing
+keeps running afterwards. Exit code 0 means everything passed.
+"""
+import json
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+RUN = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+SIG = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+HYPR_SOCK = f"{RUN}/hypr/{SIG}/.socket.sock"
+SNAP_LOG = f"{RUN}/snap.log"
+UNIT_TESTS = os.path.expanduser("~/.config/hypr/snap-test.lua")
+TEST_CLASS = "snaptest"          # the throwaway window's class
+PREVIEW_LAYER = "dhh-snap-preview"
+TITLEBAR_TAG = "omarchy-floating-workspace"
+BTN_LEFT = 0x110
+SNAP_WITHIN_MS = 120             # a snap must land this soon after the button is let go
+
+
+# ---------------------------------------------------------------------------
+# Talking to Hyprland
+# ---------------------------------------------------------------------------
+
+def hypr(command):
+    """Send one command to Hyprland's socket and return the reply."""
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(3)
+    s.connect(HYPR_SOCK)
+    s.sendall(command.encode())
+    chunks = []
+    while True:
+        try:
+            data = s.recv(65536)
+        except socket.timeout:
+            break
+        if not data:
+            break
+        chunks.append(data)
+    s.close()
+    return b"".join(chunks).decode(errors="replace")
+
+
+def lua(code):
+    """Run Lua inside Hyprland. Raises if Hyprland reports an error."""
+    reply = hypr("eval " + code).strip()
+    if reply != "ok":
+        raise RuntimeError(f"Hyprland refused: {reply}\n  code: {code}")
+
+
+def lua_value(expression):
+    """Value of a Lua expression, as text (carried back in an error message)."""
+    reply = hypr(f"eval error(tostring({expression}), 0)").strip()
+    return reply[len("error: "):] if reply.startswith("error: ") else reply
+
+
+def clients():
+    return json.loads(hypr("j/clients"))
+
+
+def client(address):
+    for c in clients():
+        if c["address"] == address:
+            return c
+    return None
+
+
+def active_address():
+    try:
+        return json.loads(hypr("j/activewindow")).get("address")
+    except json.JSONDecodeError:
+        return None
+
+
+def cursor():
+    x, y = lua_value('hl.get_cursor_pos().x .. " " .. hl.get_cursor_pos().y').split()
+    return float(x), float(y)
+
+
+def preview_up():
+    return PREVIEW_LAYER in hypr("j/layers")
+
+
+def stats():
+    """snap.lua's own counters, e.g. {'ticks': 12, 'asks': 3, 'state': 'idle'}."""
+    out = {}
+    for part in lua_value("chris_snap_stats()").split():
+        key, _, value = part.partition("=")
+        out[key] = int(value) if value.isdigit() else value
+    return out
+
+
+def option(name, default=0):
+    try:
+        data = json.loads(hypr("j/getoption " + name))
+    except json.JSONDecodeError:
+        return default
+    for key in ("int", "float"):
+        if key in data:
+            return data[key]
+    if "css" in data:  # gaps: "10 10 10 10"
+        return float(str(data["css"]).split()[0])
+    return default
+
+
+# ---------------------------------------------------------------------------
+# A fake mouse. Hyprland treats it like a real one: real button and movement
+# events, so the titlebar plugin and Hyprland's own drag code do the work.
+# ---------------------------------------------------------------------------
+
+def _message(obj, opcode, payload=b""):
+    return struct.pack("<II", obj, ((8 + len(payload)) << 16) | opcode) + payload
+
+
+def _string(text):
+    raw = text.encode() + b"\0"
+    return struct.pack("<I", len(raw)) + raw + b"\0" * ((-len(raw)) % 4)
+
+
+class FakeMouse:
+    def __init__(self):
+        name = os.environ.get("WAYLAND_DISPLAY", "wayland-1")
+        path = name if name.startswith("/") else f"{RUN}/{name}"
+        self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.s.connect(path)
+        # Ask for the list of protocols (object 2), then wait for it to end (object 3).
+        self.s.sendall(_message(1, 1, struct.pack("<I", 2)) + _message(1, 0, struct.pack("<I", 3)))
+        buf, manager, done = bytearray(), None, False
+        while not done:
+            data = self.s.recv(65536)
+            if not data:
+                raise RuntimeError("the Wayland connection closed")
+            buf += data
+            while len(buf) >= 8:
+                obj, word = struct.unpack_from("<II", buf, 0)
+                size, opcode = word >> 16, word & 0xFFFF
+                if len(buf) < size:
+                    break
+                payload = bytes(buf[8:size])
+                del buf[:size]
+                if obj == 2 and opcode == 0:
+                    number, length = struct.unpack_from("<II", payload, 0)
+                    if payload[8:8 + length - 1].decode() == "zwlr_virtual_pointer_manager_v1":
+                        manager = number
+                elif obj == 3:
+                    done = True
+        if manager is None:
+            raise RuntimeError("Hyprland does not offer zwlr_virtual_pointer_manager_v1")
+        # Bind the manager (object 4) and create the pointer (object 5).
+        self.s.sendall(_message(2, 0, struct.pack("<I", manager) + _string("zwlr_virtual_pointer_manager_v1")
+                                + struct.pack("<II", 1, 4)))
+        self.s.sendall(_message(4, 0, struct.pack("<II", 0, 5)))
+        self.s.setblocking(False)
+        self.down = False
+        time.sleep(0.2)
+
+    @staticmethod
+    def _ms():
+        return int(time.monotonic() * 1000) & 0xFFFFFFFF
+
+    def _drain(self):
+        try:
+            while self.s.recv(65536):
+                pass
+        except (BlockingIOError, OSError):
+            pass
+
+    def move(self, dx, dy):
+        """Move by (dx, dy) logical pixels. Fractions are fine, like a touchpad."""
+        self._drain()
+        self.s.sendall(_message(5, 0, struct.pack("<Iii", self._ms(), round(dx * 256), round(dy * 256)))
+                       + _message(5, 4))
+
+    def button(self, down):
+        self.down = down
+        self.s.sendall(_message(5, 2, struct.pack("<III", self._ms(), BTN_LEFT, 1 if down else 0)) + _message(5, 4))
+
+    def glide(self, dx, dy, seconds, hz=125):
+        """Move by (dx, dy) spread evenly over `seconds`, 125 small steps a second."""
+        steps = max(1, int(seconds * hz))
+        start = time.monotonic()
+        for i in range(steps):
+            self.move(dx / steps, dy / steps)
+            wait = start + (i + 1) / hz - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+
+    def glide_to(self, x, y, seconds):
+        cx, cy = cursor()
+        self.glide(x - cx, y - cy, seconds)
+
+    def goto(self, x, y, seconds=0.25):
+        """Glide to a spot and land on it exactly."""
+        self.glide_to(x, y, seconds)
+        cx, cy = cursor()
+        if abs(x - cx) > 0.01 or abs(y - cy) > 0.01:
+            self.move(x - cx, y - cy)
+            time.sleep(0.03)
+
+    def close(self):
+        try:
+            if self.down:
+                self.button(False)
+                time.sleep(0.05)
+            self.s.sendall(_message(5, 8))
+            time.sleep(0.05)
+        except OSError:
+            pass
+        self.s.close()
+
+
+# ---------------------------------------------------------------------------
+# The screen, and where each zone should put a window (worked out here on its
+# own, so it double-checks the Lua)
+# ---------------------------------------------------------------------------
+
+class Screen:
+    def __init__(self):
+        monitors = json.loads(hypr("j/monitors"))
+        m = next((x for x in monitors if x.get("focused")), monitors[0])
+        self.count = len(monitors)
+        self.x, self.y = m["x"], m["y"]
+        self.w, self.h = m["width"] / m["scale"], m["height"] / m["scale"]
+        if m.get("transform", 0) % 2 == 1:
+            self.w, self.h = self.h, self.w
+        self.reserved = m.get("reserved", [0, 0, 0, 0])  # left, top, right, bottom
+        self.gaps_out = option("general:gaps_out")
+        self.gaps_in = option("general:gaps_in")
+        self.border = option("general:border_size")
+        self.bar = option("plugin:hyprbars:bar_height")
+
+    def box(self, zone):
+        """The outer box of a zone: screen minus the top bar and the gaps."""
+        left, top, right, bottom = self.reserved
+        ax, ay = self.x + left + self.gaps_out, self.y + top + self.gaps_out
+        aw = self.w - left - right - 2 * self.gaps_out
+        ah = self.h - top - bottom - 2 * self.gaps_out
+        hw, hh = (aw - 2 * self.gaps_in) / 2, (ah - 2 * self.gaps_in) / 2
+        x2, y2 = ax + hw + 2 * self.gaps_in, ay + hh + 2 * self.gaps_in
+        return {
+            "full": (ax, ay, aw, ah), "left": (ax, ay, hw, ah), "right": (x2, ay, hw, ah),
+            "top-left": (ax, ay, hw, hh), "top-right": (x2, ay, hw, hh),
+            "bottom-left": (ax, y2, hw, hh), "bottom-right": (x2, y2, hw, hh),
+        }[zone]
+
+    def window(self, zone, titlebar=True):
+        """Where the window itself ends up: inside the border, under its titlebar."""
+        x, y, w, h = self.box(zone)
+        bar = self.bar if titlebar else 0
+
+        def r(n):
+            return int(n + 0.5)
+        return [r(x + self.border), r(y + self.border + bar)], [r(w - 2 * self.border), r(h - 2 * self.border - bar)]
+
+    def spot(self, zone):
+        """A pointer position that should trigger the zone: 3 px inside the edge."""
+        l, r, t, b = self.x + 3, self.x + self.w - 3, self.y + 3, self.y + self.h - 3
+        cx, cy = self.x + self.w / 2, self.y + self.h / 2
+        return {
+            "left": (l, cy), "right": (r, cy), "full": (cx, t),
+            "top-left": (l, self.y + 100), "top-right": (r, self.y + 100),
+            "bottom-left": (l, b), "bottom-right": (r, self.y + self.h - 100),
+        }[zone]
+
+
+# ---------------------------------------------------------------------------
+# The live tests
+# ---------------------------------------------------------------------------
+
+class Failed(Exception):
+    pass
+
+
+class Live:
+    def __init__(self, shots=None):
+        self.shots = shots
+        self.screen = Screen()
+        self.mouse = None
+        self.window = None           # address of the throwaway window
+        self.titlebar = False
+        self.keys = None             # the helper holding SUPER down, while it runs
+        self.before_focus = active_address()
+        self.before_cursor = cursor()
+        self.results = []            # (name, passed, detail)
+        self.notes = []
+
+    # -- the throwaway window ------------------------------------------------
+    def open_window(self):
+        for c in clients():
+            if c["class"] == TEST_CLASS:
+                self.window = c["address"]
+        if not self.window:
+            if shutil.which("kitty"):
+                command = f"kitty --class {TEST_CLASS} --title 'snap test (closes itself)' -o confirm_os_window_close=0 sleep 900"
+            elif shutil.which("foot"):
+                command = f"foot --app-id {TEST_CLASS} --title 'snap test (closes itself)' sleep 900"
+            else:
+                raise RuntimeError("the live tests need kitty or foot for their throwaway window")
+            lua(f'hl.exec_cmd("{command}")')
+            for _ in range(80):
+                time.sleep(0.1)
+                found = [c for c in clients() if c["class"] == TEST_CLASS]
+                if found:
+                    self.window = found[0]["address"]
+                    break
+            if not self.window:
+                raise RuntimeError("the throwaway window did not open")
+            time.sleep(0.7)
+        c = client(self.window)
+        if not c["floating"]:
+            raise RuntimeError("the throwaway window is tiled: run the live tests on a floating workspace")
+        self.titlebar = TITLEBAR_TAG in [t.rstrip("*") for t in c.get("tags", [])]
+        # Park it on the half of the screen that covers less of the window you were using.
+        s = self.screen
+        spots = [(s.x + s.w * 0.75 - 300, s.y + s.h / 2 - 180), (s.x + s.w * 0.25 - 300, s.y + s.h / 2 - 180)]
+        used = client(self.before_focus) if self.before_focus else None
+
+        def overlap(spot):
+            if not used:
+                return 0
+            ux, uy = used["at"]
+            uw, uh = used["size"]
+            w = max(0, min(spot[0] + 600, ux + uw) - max(spot[0], ux))
+            h = max(0, min(spot[1] + 400, uy + uh) - max(spot[1], uy))
+            return w * h
+        self.home = min(spots, key=overlap)
+        self.home = (int(self.home[0]), int(self.home[1]))
+
+    def place(self, x, y, w, h):
+        sel = f'"address:{self.window}"'
+        lua(f'hl.dispatch(hl.dsp.window.resize({{ x = {int(w)}, y = {int(h)}, relative = false, window = {sel} }})) '
+            f'hl.dispatch(hl.dsp.window.move({{ x = {int(x)}, y = {int(y)}, relative = false, window = {sel} }})) '
+            f'hl.dispatch(hl.dsp.window.alter_zorder({{ mode = "top", window = {sel} }}))')
+
+    def reset(self, w=600, h=400, at=None):
+        """Back to a plain 600x400 window at its parking spot, on top. Also keeps
+        presses far enough apart that two never count as a double click."""
+        if self.mouse.down:
+            self.mouse.button(False)
+        x, y = at if at else self.home
+        self.place(x, y, w, h)
+        time.sleep(0.75)
+        c = client(self.window)
+        if c["at"] != [int(x), int(y)] or c["size"] != [int(w), int(h)]:
+            raise Failed(f"could not park the test window: it is at {c['at']} {c['size']}")
+
+    def geometry(self):
+        c = client(self.window)
+        return c["at"], c["size"]
+
+    # -- building blocks -----------------------------------------------------
+    def press_titlebar(self, along=100):
+        """Press on the titlebar, `along` px from its left end (the buttons are at the right end)."""
+        at, size = self.geometry()
+        if along > size[0] - 130:
+            raise Failed("that press would land on the titlebar buttons")
+        self.mouse.goto(at[0] + along, at[1] - self.screen.bar / 2, 0.25)
+        time.sleep(0.15)
+        self.mouse.button(True)
+        time.sleep(0.08)
+
+    def press_body_with_super(self):
+        """Hold SUPER and press in the middle of the window (SUPER + drag moves a window)."""
+        at, size = self.geometry()
+        self.mouse.goto(at[0] + size[0] / 2, at[1] + size[1] / 2, 0.25)
+        # wtype holds SUPER for 2.5 s and lets it go by itself. It runs apart from
+        # this program so that stopping the tests cannot leave the key held down.
+        self.keys = subprocess.Popen(["wtype", "-M", "logo", "-s", "2500", "-m", "logo"], start_new_session=True)
+        time.sleep(0.3)
+        self.mouse.button(True)
+        time.sleep(0.08)
+
+    def release_super(self):
+        if self.keys:
+            try:
+                self.keys.wait(timeout=6)   # never cut it short: it must let the key go itself
+            except subprocess.TimeoutExpired:
+                pass
+            self.keys = None
+
+    def let_go(self, want_at=None, want_size=None, timeout=0.5):
+        """Let the button go without moving. Returns ms until the window has the
+        wanted place and size (None if it never does)."""
+        self.mouse.button(False)
+        start = time.monotonic()
+        if want_size is None:
+            return 0
+        while time.monotonic() - start < timeout:
+            at, size = self.geometry()
+            if size == list(want_size) and (want_at is None or at == list(want_at)):
+                return (time.monotonic() - start) * 1000
+            time.sleep(0.003)
+        return None
+
+    def log_since(self, mark):
+        with open(SNAP_LOG) as f:
+            f.seek(mark)
+            return f.read()
+
+    def log_mark(self):
+        try:
+            return os.path.getsize(SNAP_LOG)
+        except OSError:
+            return 0
+
+    def shot(self, name):
+        if self.shots:
+            os.makedirs(self.shots, exist_ok=True)
+            subprocess.run(["grim", "-s", "0.5", os.path.join(self.shots, name + ".png")], check=False)
+
+    def expect(self, condition, message):
+        if not condition:
+            raise Failed(message)
+
+    # -- the tests -----------------------------------------------------------
+    def test_slow_drag_is_never_ended_early(self):
+        """The bug Chris saw. Button held for ~6 s: slow, resting, fast, barely moving."""
+        self.reset()
+        mark = self.log_mark()
+        self.press_titlebar()
+        sampler = Sampler(self.window)     # notes pointer and window every 40 ms from here on
+        self.mouse.glide(60, 0, 2.0)       # 30 px a second: the speed that fooled the old code
+        time.sleep(0.6)                    # resting, button down
+        self.mouse.glide(-30, 25, 1.2)     # slowly back
+        self.mouse.glide(120, 60, 0.4)     # quickly
+        time.sleep(0.4)
+        self.mouse.glide(3, 2, 1.2)        # barely moving
+        held_log = self.log_since(mark)
+        state = stats()["state"]
+        rows = sampler.stop()
+        at, size = self.geometry()
+        px, py = cursor()
+        self.mouse.button(False)
+        time.sleep(0.25)
+        after_log = self.log_since(mark)
+
+        self.expect(held_log.count("drag started") == 1, f"expected one 'drag started' while held, log:\n{held_log}")
+        self.expect("drop" not in held_log, f"the drag was ended while the button was still down:\n{held_log}")
+        self.expect(state == "drag", f"snap.lua was not following the drag (state {state})")
+        sizes = {(r["ww"], r["wh"]) for r in rows}
+        self.expect(sizes == {(600, 400)}, f"the window changed size during the drag: {sorted(sizes)}")
+        grips = [(r["cx"] - r["wx"], r["cy"] - r["wy"]) for r in rows[3:]]
+        spread = max(max(g[0] for g in grips) - min(g[0] for g in grips), max(g[1] for g in grips) - min(g[1] for g in grips))
+        # Hyprland itself lets the window trail the pointer by up to 2.5 px either
+        # way (whole pixels only), so up to 5 px of play is normal. More is not.
+        self.expect(spread <= 5.5, f"the window did not stay under the pointer (grip wandered {spread:.1f} px)")
+        self.expect(abs((px - at[0]) - 100) <= 4.5, f"grip ended at {px - at[0]:.1f} px, started at 100")
+        self.expect("-> none" in after_log, f"a drop in the middle should do nothing, log:\n{after_log}")
+        self.expect(self.geometry()[1] == [600, 400], "the window changed size at the drop")
+        return f"{len(rows)} looks at 40 ms, grip wandered {spread:.1f} px, no early end"
+
+    def zone_test(self, zone):
+        def run():
+            self.reset()
+            mark = self.log_mark()
+            want_at, want_size = self.screen.window(zone, self.titlebar)
+            self.press_titlebar()
+            x, y = self.screen.spot(zone)
+            self.mouse.glide_to(x, y, 0.5)
+            time.sleep(0.4)
+            self.expect(self.geometry()[1] == [600, 400], "snapped before the button was let go")
+            self.expect(preview_up(), "no preview box while holding in the zone")
+            self.shot("preview-" + zone)
+            ms = self.let_go(want_at, want_size)
+            self.expect(ms is not None, f"did not snap: window is {self.geometry()}, wanted {want_at} {want_size}")
+            self.expect(ms <= SNAP_WITHIN_MS, f"snapped, but only after {ms:.0f} ms")
+            time.sleep(0.45)
+            self.expect(not preview_up(), "the preview box stayed up after the drop")
+            log = self.log_since(mark)
+            self.expect(f"-> {zone}" in log, f"log does not show '-> {zone}':\n{log}")
+            return f"snapped {ms:.0f} ms after letting go, at {want_at} {want_size[0]}x{want_size[1]}"
+        return run
+
+    def test_unsnap_gives_the_old_size_back(self):
+        self.reset(520, 340)
+        self.press_titlebar()
+        self.mouse.glide_to(*self.screen.spot("left"), 0.4)
+        time.sleep(0.2)
+        want_at, want_size = self.screen.window("left", self.titlebar)
+        self.expect(self.let_go(want_at, want_size) is not None, f"did not snap left first: {self.geometry()}")
+        time.sleep(0.7)
+
+        self.press_titlebar(along=int(want_size[0] * 0.4))
+        self.mouse.glide_to(self.screen.x + self.screen.w / 2, self.screen.y + self.screen.h / 2, 0.5)
+        time.sleep(0.3)
+        at, size = self.geometry()
+        self.expect(size == want_size, f"changed size while still being dragged: {size}")
+        self.expect(not preview_up(), "a preview box in the middle of the screen")
+        share = (cursor()[0] - at[0]) / size[0]
+        ms = self.let_go(None, (520, 340))
+        self.expect(ms is not None, f"old size did not come back: {self.geometry()}")
+        self.expect(ms <= SNAP_WITHIN_MS, f"old size came back only after {ms:.0f} ms")
+        time.sleep(0.3)
+        at, size = self.geometry()
+        now = (cursor()[0] - at[0]) / size[0]
+        self.expect(abs(now - share) < 0.02, f"pointer was {share:.2f} along the titlebar, now {now:.2f}")
+        return f"old size back {ms:.0f} ms after letting go, pointer still {now:.0%} along the titlebar"
+
+    def test_window_past_the_edge_does_not_snap(self):
+        """From Chris's log: a half-screen-wide window hanging 14 px past the right
+        edge, pointer nowhere near it. The old code snapped it right."""
+        s = self.screen
+        # Start from whichever half the test window is parked on. 4 px narrower
+        # than a snapped window, so it does not count as one (that would add an
+        # un-snap to this test).
+        at, size = s.window("right" if self.home[0] > s.x + s.w / 2 - 300 else "left", self.titlebar)
+        size = [size[0] - 4, size[1] - 4]
+        self.reset(size[0], size[1], (at[0], at[1]))
+        mark = self.log_mark()
+        self.press_titlebar(along=243)
+        self.mouse.glide_to(s.x + s.w - 492 + 4, s.y + 364, 0.6)
+        time.sleep(0.4)
+        now_at, now_size = self.geometry()
+        self.expect(now_at[0] + now_size[0] > s.x + s.w, f"test set-up: window should hang past the edge, is at {now_at}")
+        self.expect(not preview_up(), "preview box shown although the pointer is far from the edge")
+        self.let_go()
+        time.sleep(0.3)
+        self.expect(self.geometry() == (now_at, now_size), f"window moved or resized: {self.geometry()}")
+        log = self.log_since(mark)
+        self.expect("-> none" in log, f"log:\n{log}")
+        return f"window {now_at[0] + now_size[0] - (s.x + s.w):.0f} px past the right edge, pointer 488 px from it: left alone"
+
+    def test_tall_window_off_the_bottom_does_not_snap(self):
+        s = self.screen
+        tall = int(s.h - 120)
+        self.reset(600, tall, (self.home[0], s.y + 80))
+        self.press_titlebar()
+        self.mouse.glide(0, s.h * 0.45, 0.5)
+        time.sleep(0.4)
+        at, size = self.geometry()
+        self.expect(at[1] + size[1] > s.y + s.h, "test set-up: the window should hang off the bottom")
+        self.expect(not preview_up(), "preview box shown for a window that only hangs off the bottom")
+        self.let_go()
+        time.sleep(0.3)
+        self.expect(self.geometry() == (at, size), f"window moved or resized: {self.geometry()}")
+        return f"window reaches {at[1] + size[1] - (s.y + s.h):.0f} px below the screen: left alone"
+
+    def test_15px_from_the_edge_snaps_40px_does_not(self):
+        s = self.screen
+        self.reset()
+        self.press_titlebar()
+        self.mouse.goto(s.x + s.w - 40, s.y + s.h / 2, 0.5)
+        time.sleep(0.4)
+        self.expect(not preview_up(), "preview box 40 px from the edge")
+        self.let_go()
+        time.sleep(0.3)
+        self.expect(self.geometry()[1] == [600, 400], "snapped from 40 px away")
+
+        self.reset()
+        want_at, want_size = s.window("right", self.titlebar)
+        self.press_titlebar()
+        self.mouse.goto(s.x + s.w - 15, s.y + s.h / 2, 0.5)
+        time.sleep(0.4)
+        self.expect(preview_up(), "no preview box 15 px from the edge")
+        ms = self.let_go(want_at, want_size)
+        self.expect(ms is not None, f"did not snap from 15 px away: {self.geometry()}")
+        return "40 px away: nothing; 15 px away: snapped"
+
+    def test_let_go_then_move_away_at_once(self):
+        s = self.screen
+        self.reset()
+        want_at, want_size = s.window("right", self.titlebar)
+        self.press_titlebar()
+        self.mouse.glide_to(*s.spot("right"), 0.4)
+        time.sleep(0.2)
+        self.mouse.button(False)
+        self.mouse.glide(-400, 60, 0.15)     # off again straight away
+        time.sleep(0.3)
+        self.expect(self.geometry() == (want_at, want_size), f"did not snap right: {self.geometry()}")
+        return "snapped where it was let go, not where the pointer went next"
+
+    def test_quick_flick(self):
+        s = self.screen
+        self.reset()
+        want_at, want_size = s.window("right", self.titlebar)
+        self.press_titlebar()
+        self.mouse.glide_to(*s.spot("right"), 0.12)
+        ms = self.let_go(want_at, want_size)
+        self.expect(ms is not None, f"a quick flick to the edge did not snap: {self.geometry()}")
+        return f"whole drag 0.12 s, snapped {ms:.0f} ms after letting go"
+
+    def test_long_pause_in_the_middle_of_a_drag(self):
+        s = self.screen
+        self.reset()
+        mark = self.log_mark()
+        want_at, want_size = s.window("left", self.titlebar)
+        self.press_titlebar()
+        self.mouse.glide(30, 20, 0.3)
+        time.sleep(0.2)
+        before = self.geometry()
+        time.sleep(3.0)                      # longer than snap.lua looks for a drag to start
+        self.expect(self.geometry() == before, f"the window crept while held still: {before} -> {self.geometry()}")
+        self.expect("drop" not in self.log_since(mark), "the drag was ended during the pause")
+        self.mouse.glide_to(*s.spot("left"), 0.5)
+        time.sleep(0.2)
+        ms = self.let_go(want_at, want_size)
+        self.expect(ms is not None, f"did not snap after the pause: {self.geometry()}")
+        return "held still 3 s mid-drag, then snapped left as usual"
+
+    def test_clicks_do_nothing(self):
+        self.reset()
+        mark = self.log_mark()
+        before = self.geometry()
+        self.press_titlebar()
+        time.sleep(0.15)
+        self.mouse.button(False)             # a clean click
+        time.sleep(0.8)
+        self.press_titlebar(along=140)
+        self.mouse.glide(4, 3, 0.08)         # a shaky click
+        time.sleep(0.1)
+        self.mouse.button(False)
+        time.sleep(0.4)
+        at, size = self.geometry()
+        self.expect(size == before[1], f"a click resized the window: {size}")
+        self.expect(abs(at[0] - before[0][0]) <= 5 and abs(at[1] - before[0][1]) <= 5, f"a click moved the window to {at}")
+        self.expect("-> none" in self.log_since(mark) or "drop" not in self.log_since(mark), self.log_since(mark))
+
+        # The same shaky click on a snapped window must not un-snap it.
+        want_at, want_size = self.screen.window("left", self.titlebar)
+        lua(f'hl.dispatch(hl.dsp.focus({{ window = "address:{self.window}" }})) chris_snap("left")')
+        time.sleep(0.8)
+        self.expect(self.geometry() == (want_at, want_size), f"set-up: not snapped left: {self.geometry()}")
+        self.press_titlebar(along=200)
+        self.mouse.glide(4, 3, 0.08)
+        time.sleep(0.1)
+        self.mouse.button(False)
+        time.sleep(0.4)
+        self.expect(self.geometry() == (want_at, want_size), f"a shaky click un-snapped the window: {self.geometry()}")
+        return "clean click, shaky click, shaky click on a snapped window: nothing moved"
+
+    def test_super_drag(self):
+        if not shutil.which("wtype"):
+            self.notes.append("SUPER + drag was not tested: wtype is not installed")
+            return "skipped (no wtype)"
+        s = self.screen
+        want_at, want_size = s.window("full", self.titlebar)
+        self.reset()
+        # Focus is on another window first: the press then has to do both jobs.
+        if self.before_focus and self.before_focus != self.window:
+            lua(f'hl.dispatch(hl.dsp.focus({{ window = "address:{self.before_focus}" }})) '
+                f'hl.dispatch(hl.dsp.window.alter_zorder({{ mode = "top", window = "address:{self.window}" }}))')
+            time.sleep(0.4)
+        try:
+            self.press_body_with_super()
+            self.mouse.glide_to(*s.spot("full"), 0.5)
+            time.sleep(0.4)
+            self.expect(preview_up(), "no preview box during a SUPER drag")
+            ms = self.let_go(want_at, want_size)
+        finally:
+            self.mouse.button(False)
+            self.release_super()
+        self.expect(ms is not None, f"SUPER drag to the top did not fill the screen: {self.geometry()}")
+        self.expect(ms <= SNAP_WITHIN_MS, f"snapped only after {ms:.0f} ms")
+        return f"SUPER + drag from the middle of the window: filled the screen {ms:.0f} ms after letting go"
+
+    def test_nothing_runs_at_rest(self):
+        self.reset()
+        time.sleep(2.2)                      # let the short look after a focus change run out
+        first = stats()
+        time.sleep(1.5)
+        second = stats()
+        self.expect(first["state"] == "idle", f"snap.lua is still busy: {first}")
+        self.expect(first["ticks"] == second["ticks"], f"snap.lua is still ticking at rest: {first} -> {second}")
+        return f"no timer ran in 1.5 s at rest ({second['ticks']} looks in total so far, {second['asks']} nudges)"
+
+    # -- running -------------------------------------------------------------
+    def tests(self):
+        zones = ["right", "left", "full", "top-left", "top-right", "bottom-left", "bottom-right"]
+        out = [("slow drag is never ended early", self.test_slow_drag_is_never_ended_early)]
+        out += [(f"zone {z}: preview, then snaps on letting go", self.zone_test(z)) for z in zones]
+        out += [
+            ("un-snap gives the old size back", self.test_unsnap_gives_the_old_size_back),
+            ("window past the edge does not snap", self.test_window_past_the_edge_does_not_snap),
+            ("tall window off the bottom does not snap", self.test_tall_window_off_the_bottom_does_not_snap),
+            ("edge reach: 15 px snaps, 40 px does not", self.test_15px_from_the_edge_snaps_40px_does_not),
+            ("let go then move away at once", self.test_let_go_then_move_away_at_once),
+            ("quick flick to the edge", self.test_quick_flick),
+            ("long pause in the middle of a drag", self.test_long_pause_in_the_middle_of_a_drag),
+            ("clicks do nothing", self.test_clicks_do_nothing),
+            ("super drag from a window without focus", self.test_super_drag),
+            ("nothing runs at rest", self.test_nothing_runs_at_rest),
+        ]
+        return out
+
+    def run(self, words):
+        if hypr("configerrors").strip():
+            raise RuntimeError("Hyprland reports config errors: fix those first (hyprctl configerrors)")
+        if "ticks=" not in lua_value("chris_snap_stats and chris_snap_stats()"):
+            raise RuntimeError("snap.lua is not loaded (no chris_snap_stats)")
+        self.wait_for_still_pointer()
+        self.open_window()
+        self.mouse = FakeMouse()
+        if not self.titlebar:
+            self.notes.append("the test window has no titlebar here (not a floating workspace): "
+                              "titlebar drags could not be tested")
+        try:
+            for name, test in self.tests():
+                if words and not any(w in name for w in words):
+                    continue
+                if not self.titlebar and "super" not in name and "rest" not in name:
+                    continue
+                try:
+                    detail = test()
+                    self.results.append((name, True, detail))
+                    print(f"  ok    {name}: {detail}", flush=True)
+                except Failed as e:
+                    self.results.append((name, False, str(e)))
+                    print(f"  FAIL  {name}: {e}", flush=True)
+                finally:
+                    if self.mouse.down:
+                        self.mouse.button(False)
+                    self.release_super()
+                    time.sleep(0.2)
+        finally:
+            self.clean_up()
+        return all(ok for _, ok, _ in self.results)
+
+    def wait_for_still_pointer(self):
+        for _ in range(20):
+            a = cursor()
+            time.sleep(0.5)
+            if cursor() == a:
+                return
+            print("  the pointer is moving: waiting for hands off the touchpad and mouse...", flush=True)
+        raise RuntimeError("the pointer never stopped moving: not starting the real-drag tests")
+
+    def clean_up(self):
+        """Close the throwaway window, give focus and the pointer back."""
+        try:
+            if self.mouse:
+                self.mouse.close()
+            self.release_super()
+            if self.window:
+                lua(f'hl.dispatch(hl.dsp.window.close({{ window = "address:{self.window}" }}))')
+            time.sleep(0.3)
+            if self.before_focus and client(self.before_focus):
+                lua(f'hl.dispatch(hl.dsp.focus({{ window = "address:{self.before_focus}" }}))')
+            lua(f"hl.dispatch(hl.dsp.cursor.move({{ x = {self.before_cursor[0]}, y = {self.before_cursor[1]} }}))")
+        except Exception as e:  # cleaning up must never hide the real result
+            print(f"  (clean-up problem: {e})")
+
+
+class Sampler:
+    """Notes pointer and window every 40 ms from inside Hyprland, on a timer of its
+    own, so a real drag can be checked look by look."""
+
+    START = r'''
+_G.snaptest = { rows = {}, on = true }
+local function look()
+  local t = _G.snaptest
+  if not t or not t.on or #t.rows > 400 then return end
+  local w = hl.get_window("address:%s")
+  local c = hl.get_cursor_pos()
+  if w and c then
+    t.rows[#t.rows + 1] = string.format("%%.3f %%.3f %%s %%s %%s %%s", c.x, c.y, w.at.x, w.at.y, w.size.x, w.size.y)
+  end
+  hl.timer(look, { timeout = 40, type = "oneshot" })
+end
+hl.timer(look, { timeout = 1, type = "oneshot" })
+'''
+
+    def __init__(self, address):
+        lua(self.START % address)
+
+    def stop(self):
+        text = lua_value('(function() local t = _G.snaptest _G.snaptest = nil t.on = false return table.concat(t.rows, ";") end)()')
+        rows = []
+        for line in text.split(";"):
+            p = line.split()
+            if len(p) == 6:
+                rows.append(dict(cx=float(p[0]), cy=float(p[1]), wx=float(p[2]), wy=float(p[3]),
+                                 ww=int(float(p[4])), wh=int(float(p[5]))))
+        return rows
+
+
+def run_unit():
+    interpreter = shutil.which("lua") or shutil.which("lua5.4")
+    if not interpreter:
+        print("  the unit tests need the 'lua' command")
+        return False
+    done = subprocess.run([interpreter, UNIT_TESTS], capture_output=True, text=True)
+    for line in (done.stdout + done.stderr).strip().splitlines():
+        print("  " + line)
+    return done.returncode == 0
+
+
+def main():
+    args = sys.argv[1:]
+    if args and args[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
+    shots = None
+    if "--shots" in args:
+        i = args.index("--shots")
+        if i + 1 >= len(args):
+            print("--shots needs a folder")
+            return 2
+        shots = args[i + 1]
+        del args[i:i + 2]
+    kind = args[0] if args and args[0] in ("unit", "live") else "all"
+    words = [a for a in args if a not in ("unit", "live")]
+
+    ok = True
+    if kind in ("unit", "all") and not words:
+        print("Unit tests (pretend Hyprland, nothing on screen is touched):")
+        ok = run_unit() and ok
+    if kind in ("live", "all"):
+        if not SIG:
+            print("Not inside a Hyprland session: skipping the real-drag tests.")
+            return 0 if ok else 1
+        print("Real-drag tests (hands off the touchpad, mouse and keyboard until this is done):")
+        live = Live(shots)
+        try:
+            ok = live.run(words) and ok
+        except (RuntimeError, OSError) as e:
+            print(f"  could not run: {e}")
+            ok = False
+        good = sum(1 for _, passed, _ in live.results if passed)
+        print(f"  {good} passed, {len(live.results) - good} failed")
+        for note in live.notes:
+            print(f"  note: {note}")
+        print("Done: the pointer and keyboard are yours again.")
+    print("ALL PASSED" if ok else "SOMETHING FAILED")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
