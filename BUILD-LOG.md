@@ -44,3 +44,18 @@
   - The one real cost is the "are you still holding?" pointer nudge while a dragged window sits still (~3% of one core, only then).
 - **Broke:** a stress test sent 2000 preview events at once, and Hyprland cut the shell off its event feed, so the preview box vanished until a shell restart. Real use sends only a few a second.
 - **Learned:** measure before tuning. Most of the cost of each check is the compositor waking up, not our code.
+
+## 2026-11-28 (afternoon): final test round
+- **Tested (on spare workspace 5, hands off):** the 144 pretend-Hyprland cases, then the 18 real drags twice.
+  All passed, and a window snaps 5-8 ms after the button is let go.
+- **Measured again:** CPU with snapping on and off. Both pairs of runs agree: nothing at idle, nothing
+  measurable while moving, and about 2.5-3% of one core only while a dragged window is held still.
+- **Tried:** asking Hyprland "is the mouse button down?" (`hl.is_key_down`) to replace the pointer nudge.
+  It only answers for keyboard keys, so the nudge stays.
+- **Checked:** Super-dragging a tiled window on a tiling workspace. No preview box and no snap. A trace
+  showed why: Hyprland briefly calls that window "floating" and animates its size as it lifts out, and the
+  code reads a changing size as "being resized, not moved".
+- **Learned:**
+  - A repeat run is cheap and turns "one number" into "a number I trust".
+  - A measuring script found something unrelated: another program was starting about 350 processes a second.
+  - Know why a thing works, not just that it works. The tiled-drag case passes because of an animation.

@@ -24,7 +24,7 @@ spec = importlib.util.spec_from_loader("snaptest", loader)
 st = importlib.util.module_from_spec(spec)
 loader.exec_module(st)
 
-SPARE = "9"
+SPARE = os.environ.get("SPARE", "9")   # the spare workspace to test on
 HYPR = int(subprocess.check_output(["pgrep", "-x", "Hyprland"]).split()[0])
 QS = int(subprocess.check_output(["pgrep", "-x", "quickshell"]).split()[0])
 assert len(subprocess.check_output(["pgrep", "-x", "quickshell"]).split()) == 1
