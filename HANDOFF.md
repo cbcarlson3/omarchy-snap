@@ -16,9 +16,9 @@ The live copies are on dell3, and this repo holds copies of them:
 - The `.bak-perf` backup copies (identical to the live files) are deleted. The `.bak-review` ones (the old
   code from before the rewrite, not in git) are still there.
 
-**Next (Chris decides, see `ROADMAP.md`):**
-- Held-still nudge: leave it or slow it down.
-- Own plugin or upstream suggestion, then the shareable list in `ROADMAP.md`.
+**Decided (Chris, 2026-11-28):** the held-still nudge stays as it is, and the feature stays his own on dell3 for now.
+
+**Next:** nothing owed. If he wants to share it later, the list is in `ROADMAP.md`.
 
 **Gotchas:**
 - Drag detection relies on Hyprland 0.56.2 re-firing `window.active` (reason 7). Run `snap-test live` after every Hyprland update.

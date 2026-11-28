@@ -30,9 +30,8 @@ CHECKED AND CLOSED:
   - How drags ended in real use + tests since the rewrite: 176 "Hyprland said so", 0 real fallbacks. The
     at-rest nudge is a safety net for a release Hyprland does not announce.
 
-OPEN (Chris's call): the at-rest nudge runs every 80 ms while a dragged window is held still. Slowing it
-down saves most of that 2.5-3%, but a release that Hyprland does not announce would then snap later, and
-unit test "no announcement: still snapped within 130 ms" has to change.
+DECIDED (Chris, 2026-11-28): the at-rest nudge (every 80 ms while a dragged window is held still) stays as
+it is. Slowing it would save most of that 2.5-3%, but a release Hyprland does not announce would snap later.
 
 DO NOT: send many hl.dsp.event() calls in a loop. 2000 in one go made Hyprland drop quickshell from its
 event socket; the preview box and anything else in the shell that listens to Hyprland stopped until

@@ -1,7 +1,9 @@
 # Roadmap
 - [x] CPU tune-up: measured twice, snapping on and off. Nothing worth changing (see `perf/NOTES.txt`)
 - [x] Check Super-drag on tiled workspaces: no preview box, no snap, the window tiles back as normal
-- [ ] Held-still nudge: leave it, or slow it down (Chris's call; about 2.5-3% of one core, only while a dragged window is held still)
+- [x] Held-still nudge: left as it is (Chris, 2026-11-28; about 2.5-3% of one core, only while a dragged window is held still)
+
+Parked (Chris, 2026-11-28: it stays his own feature on dell3 for now):
 - [ ] Decide: an Omarchy shell plugin of our own, or a suggestion/PR to Omarchy upstream
 - [ ] Make it shareable (list below)
 
