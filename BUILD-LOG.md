@@ -37,3 +37,10 @@
   - Test with the real thing. Fake drags that skipped Hyprland's own drag code passed while real drags failed.
   - The fake-mouse test caught two mistakes the simulated one missed.
   - Ask a fresh reviewer when stuck. It found a signal I hadn't thought to look for.
+
+## 2026-11-28 (late): measuring CPU use
+- **Measured:** Hyprland and shell CPU with snapping on vs off (`perf/perf.py`).
+  - Idle and moving drags: no measurable cost.
+  - The one real cost is the "are you still holding?" pointer nudge while a dragged window sits still (~3% of one core, only then).
+- **Broke:** a stress test sent 2000 preview events at once, and Hyprland cut the shell off its event feed, so the preview box vanished until a shell restart. Real use sends only a few a second.
+- **Learned:** measure before tuning. Most of the cost of each check is the compositor waking up, not our code.

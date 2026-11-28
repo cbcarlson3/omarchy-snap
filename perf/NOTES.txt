@@ -1,0 +1,39 @@
+Snap perf pass, paused 2026-11-28 about 01:50 (Chris near his usage limit). Resume from here.
+
+STATE: nothing in snap.lua / SnapPreview.qml / snap-test has been changed yet. Everything is as Chris
+tested it. hyprland.lua has require("hypr.snap") back (it was commented out only for the snap-off run).
+*.bak-perf backups exist next to each file and are identical to the live files.
+
+TOOLS (this folder):
+  perf.py <label> [idle focus drag]   scripted run on spare workspace 9 (made floating for the run, put back
+                                      after); throwaway kitty windows; appends to results.jsonl. ~2.7 min.
+  tickcost2.py                        cost of a bare 40 ms Lua timer tick, one-shot chain vs one repeat timer
+  bench.sh                            microseconds per Lua API call
+  results.jsonl                       on-1 (idle disturbed: Chris dragged the test window), on-2 (clean), off-1 (clean)
+
+NUMBERS SO FAR (Hyprland CPU ms; on-2 vs off-1, one run each, needs a repeat):
+  idle 60 s                 30.0 vs 29.6   (0 ticks, 0 nudges, 0 events, quickshell 25 vs 17)
+  16 click-focus changes    2150 vs 2108   (656 ticks = 41 per focus change; +650 wake-ups)
+  drag moving 10 s          1227 vs 1241   (251 ticks)
+  drag held still 10 s      301 vs 9       (125 nudges; GPU 225 vs 2 ms)   <-- the one real cost
+  held still, box up 10 s   311 vs 6       (10 keep-alive events, quickshell cost not measurable)
+  box sliding along edge    1283 vs 1323   (quickshell 189 vs 1 ms CPU: about 23 ms per glide)
+  box in/out of zone x5     900 vs 635     (quickshell 436 vs 12 ms: about 43 ms per show or hide)
+  snap after letting go     7.3 ms and 4.8 ms
+  one 40 ms tick            about 150 us of Hyprland CPU (Lua work itself is about 5 us); a single repeat
+                            timer was about 125 us: not worth changing
+  log line 6 us, size file 8 us, both on tmpfs (RAM): no disk writes. Fired timers do not leak.
+
+NOT DONE YET:
+  - repeat on/off runs for confidence
+  - decide on the at-rest nudge (every 80 ms while a dragged window is held still): slowing it down
+    changes the "pointer at rest" fallback timing and breaks unit test "no announcement: still snapped
+    within 130 ms" -> Chris's call, not changed
+  - probe hl.is_key_down("mouse:272") during a drag (could replace the nudge; untested)
+  - snap-test live x2 (needs a floating workspace: workspace 1 is "scrolling" now, so run it on a spare
+    workspace made floating: hyprctl eval 'o.workspace_mode({ workspace = "9", mode = "floating" })')
+  - the list of what a shareable Omarchy plugin would need
+
+DO NOT: send many hl.dsp.event() calls in a loop. 2000 in one go made Hyprland drop quickshell from its
+event socket (01:26); the preview box and anything else in the shell that listens to Hyprland stopped
+until `omarchy restart shell` (done 01:33).
