@@ -5,9 +5,10 @@
 
 ## Now: share it as a marketplace plugin (Chris picked this 2026-11-30)
 Not a pull request to Omarchy: five snapping ones were already waiting there unread (see `HANDOFF.md`).
-- [ ] 1. New names (item 1 below). Ask Chris for the name first.
+- [ ] 0. Go over with Chris what else to add before posting. Keep it super simple; he picks.
+- [ ] 1. New names (item 1 below): "Window Snap" (Chris, 2026-11-30). Confirm the exact plugin id.
 - [ ] 2. Install and uninstall scripts (item 2)
-- [ ] 3. README with a short recording, MIT licence, and the manifest the marketplace needs (items 3, 6, 7).
+- [ ] 3. README with a short recording (Chris records, Claude gives pointers), MIT licence, and the manifest the marketplace needs (items 3, 6, 7).
       Read `SUBMISSION.md` and `SECURITY.md` in `omacom/omarchy-plugin-marketplace` first.
 - [ ] 4. Retest on newer Hyprland (0.57.x) and add the version note (item 4). Item 5 as far as we can.
 - [ ] 5. Make the repo public. Needs Chris's OK at the time.

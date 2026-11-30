@@ -4,7 +4,7 @@
 post a link and a short recording in Omarchy discussion #18145.
 
 **START HERE next session:** Chris picked this plan on 2026-11-30 and went to sleep. Begin steps 1-4 in
-`ROADMAP.md` straight away, on a new branch. No need to ask again. Only step 5 (going public) and the
+`ROADMAP.md` straight away, on a new branch (confirm the name and the add-ons list with him first). Only step 5 (going public) and the
 marketplace submission need his OK at the time.
 
 **Why a plugin and not a pull request to Omarchy (checked 2026-11-30):**
@@ -19,8 +19,13 @@ marketplace submission need his OK at the time.
 - `plugin/dhh.snap-preview/` goes in `~/.config/omarchy/plugins/dhh.snap-preview/`, listed in `~/.config/omarchy/shell.json`.
 - `bin/snap-test` goes in `~/.local/bin/snap-test`, and `hypr/snap-test.lua` sits next to `snap.lua`.
 
-**Open questions for Chris:** the plugin's new name (offer `cbcarlson3.snap-preview` and 2 others), and who
-records the short screen recording.
+**Chris's answers (2026-11-30 night):**
+- Name: keep it simple, "Window Snap" (he also offered "Window Mode Snap"). Claude's reading: plugin id
+  `cbcarlson3.window-snap`; confirm the exact spelling with him before renaming.
+- Recording: made together. Chris screen records; Claude gives him pointers (what to show, how long).
+- Before posting: go over with him what else could be added, while keeping it super simple. His view: simple
+  snapping is what most people who want this want. Offer a short list, he picks. Do this early, before the README.
+- He wants this done on 2026-12-01.
 
 **Gotchas:**
 - Drag detection relies on Hyprland 0.56.2 re-firing `window.active` (reason 7). dell3 is on 0.56.2; testers
