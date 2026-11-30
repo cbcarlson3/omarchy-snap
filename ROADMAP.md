@@ -3,9 +3,16 @@
 - [x] Check Super-drag on tiled workspaces: no preview box, no snap, the window tiles back as normal
 - [x] Held-still nudge: left as it is (Chris, 2026-11-28; about 2.5-3% of one core, only while a dragged window is held still)
 
-Parked (Chris, 2026-11-28: it stays his own feature on dell3 for now):
-- [ ] Decide: an Omarchy shell plugin of our own, or a suggestion/PR to Omarchy upstream
-- [ ] Make it shareable (list below)
+## Now: share it as a marketplace plugin (Chris picked this 2026-11-30)
+Not a pull request to Omarchy: five snapping ones were already waiting there unread (see `HANDOFF.md`).
+- [ ] 1. New names (item 1 below). Ask Chris for the name first.
+- [ ] 2. Install and uninstall scripts (item 2)
+- [ ] 3. README with a short recording, MIT licence, and the manifest the marketplace needs (items 3, 6, 7).
+      Read `SUBMISSION.md` and `SECURITY.md` in `omacom/omarchy-plugin-marketplace` first.
+- [ ] 4. Retest on newer Hyprland (0.57.x) and add the version note (item 4). Item 5 as far as we can.
+- [ ] 5. Make the repo public. Needs Chris's OK at the time.
+- [ ] 6. Submit through the marketplace form (omarchyplugins.com). Needs Chris's OK.
+- [ ] 7. Comment with the link and recording in Omarchy discussion #18145. Chris posts or approves the words.
 
 ## What a shareable version needs
 1. **New names.** The plugin is `dhh.snap-preview` only because the user on dell3 is `dhh`. That is also the
