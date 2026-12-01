@@ -8,8 +8,8 @@ public MIT repo, then post a link and a short recording in Omarchy discussion #1
   (`~/.config/edge-snap.conf`, example in `settings.example.conf`), and the magnet (Hyprland's own
   `general.snap`, switched on by `magnet = on`).
 - Renamed: plugin ID `io.github.cbcarlson3.edge-snap`, shown name "Edge Snap". The repo root is the plugin.
-- Tests (2026-12-01): `tests/snap-test unit` 239 passed. `tests/snap-test live` 23 of 23 with the magnet on;
-  with it off 22 passed and the magnet test skipped. Two fill-the-space fixes that day (see `BUILD-LOG.md`).
+- Tests (2026-12-01, after the rename): `tests/snap-test unit` 241 passed, `tests/snap-test live` 23 of 23
+  (magnet on). Two fill-the-space fixes that day (see `BUILD-LOG.md`).
 - dell3 runs it straight from this repo (see `CLAUDE.md`). Chris's settings file has `magnet = on` (thirds back to the default).
   Old live files are in `~/.cache/edge-snap-old-2026-11-30/` (safe to delete once Chris is happy).
 
