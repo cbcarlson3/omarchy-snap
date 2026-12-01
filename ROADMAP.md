@@ -17,9 +17,10 @@
       recording (hard to show on a laptop): the README text covers it.
 - [x] 3. Repo is public (2026-12-01), `main` up to date.
 - [x] 3b. Renamed to Edge Snap (2026-12-01): "Window Snap" was already a listed plugin by someone else.
-- [ ] 4. Submit to the marketplace: an issue on `omacom/omarchy-plugin-marketplace`, format in its
-      `SUBMISSION.md`. Category `Desktop`, tags `hyprland, workspaces`. Chris must confirm the checklist and see
-      the exact text first.
+- [x] 4. Submitted to the marketplace 2026-12-01: issue #16446 on `omacom/omarchy-plugin-marketplace`
+      (category Desktop, tags hyprland, workspaces). Chris confirmed the five checklist lines and the text.
+- [ ] 4b. Watch that issue: the bot's checks, then a maintainer's review. Fix what they ask for in this repo,
+      then edit the issue to run the checks again (never open a second one).
 - [ ] 5. Comment with the link and recording in Omarchy discussion #18145. Chris posts or approves the words.
 
 ## Decided by Chris (2026-12-01)

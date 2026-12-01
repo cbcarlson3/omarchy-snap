@@ -17,8 +17,9 @@ public MIT repo, then post a link and a short recording in Omarchy discussion #1
 commit history; plugin ID as above; go public when the new version is ready.
 **(2026-12-01):** defaults stay as they are: magnet `off`, thirds `auto`.
 
-**Next:** see "Now" in `ROADMAP.md`. The repo is public with the recording and `preview.png`. Next is the
-marketplace issue (needs his OK and his confirmation of the checklist in the marketplace's `SUBMISSION.md`).
+**Next:** submitted 2026-12-01 as marketplace issue #16446. Watch it for the bot's checks and the maintainer's
+review (`gh issue view 16446 --repo omacom/omarchy-plugin-marketplace --comments`). After it is listed: the
+comment in Omarchy discussion #18145 with the link and `~/Videos/window-snap-demo.mp4` (Chris approves the words).
 
 **Gotchas:**
 - Drag detection relies on Hyprland 0.56.2 announcing the focused window again when a drag starts and ends.
