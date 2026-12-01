@@ -11,8 +11,7 @@
 - [x] Note in the log when Hyprland is a version that was not tested
 
 ## Now: share it (Chris wants it on the marketplace)
-- [ ] 1. Chris tries the new parts by hand: thirds (`thirds = on` in the settings file to see it on the laptop),
-      fill the space, the magnet. He decides on the open questions below.
+- [x] 1. Chris tried the new parts by hand on dell3 (2026-12-01): thirds, fill the space, the magnet. "Feels good."
 - [ ] 2. Short recording for the README (Chris records, Claude gives pointers) and a `preview.png` in the repo
       root for the marketplace card.
 - [ ] 3. Make the repo public (Chris said: when the new version is ready).
@@ -21,9 +20,9 @@
       the exact text first.
 - [ ] 5. Comment with the link and recording in Omarchy discussion #18145. Chris posts or approves the words.
 
-## Open questions for Chris
-- Magnet: off by default for other people (it changes a Hyprland setting), on for Chris. Flip the default?
-- Thirds: two thirds and the centre third live on the bottom edge. Does that feel right on a real wide screen?
+## Decided by Chris (2026-12-01)
+- Defaults stay as they are: magnet `off`, thirds `auto` (wide screens only). He turns them on for himself.
+- Thirds layout on the bottom edge is fine as built (tried on the laptop, not yet on a real wide screen).
 
 ## Later, maybe
 - Test on real hardware we do not have: a second monitor, a rotated screen, an ultrawide, Hyprland 0.57.x
