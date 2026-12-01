@@ -1,39 +1,30 @@
-# Handoff (2026-11-30 night, dell3)
+# Handoff (2026-11-30, dell3)
 
-**Goal:** share the window snapping as a plugin on the Omarchy plugin marketplace (omarchyplugins.com), then
-post a link and a short recording in Omarchy discussion #18145.
+**Goal:** share Window Snap as a community plugin on the Omarchy plugin marketplace (omarchyplugins.com), in a
+public MIT repo, then post a link and a short recording in Omarchy discussion #18145.
 
-**START HERE next session:** Chris picked this plan on 2026-11-30 and went to sleep. Begin steps 1-4 in
-`ROADMAP.md` straight away, on a new branch (confirm the name and the add-ons list with him first). Only step 5 (going public) and the
-marketplace submission need his OK at the time.
+**Where things stand:** version 2.0 is built, tested and running on dell3.
+- New since 1.1: thirds on wide screens, fill the space left over, a settings file
+  (`~/.config/window-snap.conf`, example in `settings.example.conf`), and the magnet (Hyprland's own
+  `general.snap`, switched on by `magnet = on`).
+- Renamed: plugin ID `io.github.cbcarlson3.window-snap`, shown name "Window Snap". The repo root is the plugin.
+- Tests: `tests/snap-test unit` 236 passed. `tests/snap-test live` 23 of 23 with the magnet on.
+- dell3 runs it straight from this repo (see `CLAUDE.md`). Chris's settings file has `magnet = on`.
+  Old live files are in `~/.cache/window-snap-old-2026-11-30/` (safe to delete once Chris is happy).
 
-**Why a plugin and not a pull request to Omarchy (checked 2026-11-30):**
-- `omacom/omarchy` (default branch `quattro`) had 4,281 open pull requests.
-- Five already add snapping (#18141, #18298, #18948, #19513, #19405). DHH had not reviewed any. #19513 is
-  nearly this feature. There is also a snapping plugin, `felipecpaiva/omagnet` (discussion #17754).
-- The marketplace (`omacom/omarchy-plugin-marketplace`) had 107 merged listings, so that route moves.
+**Chris's decisions (2026-11-30):** add-ons as listed above; keyboard snapping not picked; leave his email in the
+commit history; plugin ID as above; go public when the new version is ready.
 
-**State of the code:** working and tested by Chris, unchanged since 2026-11-28. `snap-test unit` 144 passed,
-`snap-test live` 18 of 18. Live copies are on dell3; this repo holds copies:
-- `hypr/snap.lua` goes in `~/.config/hypr/snap.lua`, loaded by `require("hypr.snap")` in `hyprland.lua`.
-- `plugin/dhh.snap-preview/` goes in `~/.config/omarchy/plugins/dhh.snap-preview/`, listed in `~/.config/omarchy/shell.json`.
-- `bin/snap-test` goes in `~/.local/bin/snap-test`, and `hypr/snap-test.lua` sits next to `snap.lua`.
-
-**Chris's answers (2026-11-30 night):**
-- Name: keep it simple, "Window Snap" (he also offered "Window Mode Snap"). Claude's reading: plugin id
-  `cbcarlson3.window-snap`; confirm the exact spelling with him before renaming.
-- Recording: made together. Chris screen records; Claude gives him pointers (what to show, how long).
-- Before posting: go over with him what else could be added, while keeping it super simple. His view: simple
-  snapping is what most people who want this want. Offer a short list, he picks. Do this early, before the README.
-- He wants this done on 2026-12-01.
+**Next:** see "Now" in `ROADMAP.md`. Chris tries it by hand, then the recording and `preview.png`, then the
+marketplace issue (needs his OK and his confirmation of the checklist in the marketplace's `SUBMISSION.md`).
 
 **Gotchas:**
-- Drag detection relies on Hyprland 0.56.2 re-firing `window.active` (reason 7). dell3 is on 0.56.2; testers
-  upstream are on 0.57.2. Run `snap-test live` after every Hyprland update.
-- `snap-test live` needs a floating workspace. On a spare one: `hyprctl eval 'o.workspace_mode({ workspace = "5", mode = "floating" })'`,
-  and `mode = "dwindle"` to put it back. `perf.py` does this itself (`SPARE=5`).
-- A Super-dragged tiled window reports itself as floating. snap.lua ignores it because Hyprland animates its
-  size as it lifts out. Letting go still does nothing (logged as `drag given up`).
-- Edits to `SnapPreview.qml` need `omarchy restart shell`. Log: `$XDG_RUNTIME_DIR/snap.log`.
-- Never send hundreds of `custom` events at once: Hyprland drops quickshell from its event socket.
-- The `.bak-review` copies of the old code (not in git) are still in `~/.config`.
+- Drag detection relies on Hyprland 0.56.2 announcing the focused window again when a drag starts and ends.
+  Run `tests/snap-test live` after every Hyprland update. Untested versions get a note in the log.
+- Live tests need a floating workspace and about 2 minutes of hands off. Other windows on the workspace are fine,
+  but with the magnet on they can catch the test window: an empty workspace is safest.
+- Hyprland runs Lua 5.5: a `for` loop variable cannot be assigned to.
+- A fake-mouse drag starts at the first pointer movement, so measure the grip after the drag has started.
+- Edits to `SnapPreview.qml` may need `omarchy restart shell`. Log: `$XDG_RUNTIME_DIR/window-snap.log`.
+- Never send hundreds of `custom` events at once: Hyprland drops the shell from its event feed.
+- The marketplace scans the README and scripts for admin-rights and download-and-run wording. Keep them out.

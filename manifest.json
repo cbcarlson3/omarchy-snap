@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.cbcarlson3.window-snap",
+  "name": "Window Snap",
+  "version": "2.0.0",
+  "author": "Chris Carlson",
+  "description": "Windows-style snapping for floating windows: drag to a screen edge or corner and a see-through box shows where the window will land.",
+  "kinds": [
+    "service"
+  ],
+  "entryPoints": {
+    "service": "SnapPreview.qml"
+  }
+}

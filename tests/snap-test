@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Tests for window snapping (~/.config/hypr/snap.lua).
+"""Tests for Window Snap (lua/window-snap.lua).
 
   snap-test            run both kinds
-  snap-test unit       the pretend-Hyprland tests (~/.config/hypr/snap-test.lua):
+  snap-test unit       the pretend-Hyprland tests (snap-test.lua, next to this file):
                        instant, and nothing on screen is touched
   snap-test live       real drags, done by a fake mouse on a throwaway window.
                        Takes about a minute: keep your hands off the touchpad
@@ -29,10 +29,11 @@ import time
 RUN = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 SIG = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
 HYPR_SOCK = f"{RUN}/hypr/{SIG}/.socket.sock"
-SNAP_LOG = f"{RUN}/snap.log"
-UNIT_TESTS = os.path.expanduser("~/.config/hypr/snap-test.lua")
+SNAP_LOG = f"{RUN}/window-snap.log"
+UNIT_TESTS = os.path.join(os.path.dirname(os.path.realpath(__file__)), "snap-test.lua")
 TEST_CLASS = "snaptest"          # the throwaway window's class
-PREVIEW_LAYER = "dhh-snap-preview"
+HELPER_CLASS = "snaptest2"       # a second throwaway window, for the tests that need a neighbour
+PREVIEW_LAYER = "window-snap-preview"
 TITLEBAR_TAG = "omarchy-floating-workspace"
 BTN_LEFT = 0x110
 SNAP_WITHIN_MS = 120             # a snap must land this soon after the button is let go
@@ -102,9 +103,9 @@ def preview_up():
 
 
 def stats():
-    """snap.lua's own counters, e.g. {'ticks': 12, 'asks': 3, 'state': 'idle'}."""
+    """window-snap.lua's own counters, e.g. {'ticks': 12, 'asks': 3, 'state': 'idle'}."""
     out = {}
-    for part in lua_value("chris_snap_stats()").split():
+    for part in lua_value("window_snap.stats()").split():
         key, _, value = part.partition("=")
         out[key] = int(value) if value.isdigit() else value
     return out
@@ -255,17 +256,30 @@ class Screen:
         ax, ay = self.x + left + self.gaps_out, self.y + top + self.gaps_out
         aw = self.w - left - right - 2 * self.gaps_out
         ah = self.h - top - bottom - 2 * self.gaps_out
-        hw, hh = (aw - 2 * self.gaps_in) / 2, (ah - 2 * self.gaps_in) / 2
-        x2, y2 = ax + hw + 2 * self.gaps_in, ay + hh + 2 * self.gaps_in
+        gap = 2 * self.gaps_in
+        hw, hh = (aw - gap) / 2, (ah - gap) / 2
+        x2, y2 = ax + hw + gap, ay + hh + gap
+        third = (aw - 2 * gap) / 3
         return {
             "full": (ax, ay, aw, ah), "left": (ax, ay, hw, ah), "right": (x2, ay, hw, ah),
             "top-left": (ax, ay, hw, hh), "top-right": (x2, ay, hw, hh),
             "bottom-left": (ax, y2, hw, hh), "bottom-right": (x2, y2, hw, hh),
+            "left-third": (ax, ay, third, ah), "center-third": (ax + third + gap, ay, third, ah),
+            "right-third": (ax + 2 * (third + gap), ay, third, ah),
+            "left-two-thirds": (ax, ay, 2 * third + gap, ah),
+            "right-two-thirds": (ax + third + gap, ay, 2 * third + gap, ah),
         }[zone]
 
-    def window(self, zone, titlebar=True):
-        """Where the window itself ends up: inside the border, under its titlebar."""
+    def leftover(self, zone, neighbour_at, neighbour_size):
+        """The box of a right-hand zone when a window at the left side has been made
+        wider or narrower: from that window (plus the gap) to the usual right edge."""
         x, y, w, h = self.box(zone)
+        start = neighbour_at[0] + neighbour_size[0] + self.border + 2 * self.gaps_in
+        return (start, y, x + w - start, h)
+
+    def window(self, zone, titlebar=True, box=None):
+        """Where the window itself ends up: inside the border, under its titlebar."""
+        x, y, w, h = box or self.box(zone)
         bar = self.bar if titlebar else 0
 
         def r(n):
@@ -280,6 +294,8 @@ class Screen:
             "left": (l, cy), "right": (r, cy), "full": (cx, t),
             "top-left": (l, self.y + 100), "top-right": (r, self.y + 100),
             "bottom-left": (l, b), "bottom-right": (r, self.y + self.h - 100),
+            "left-third": (l, cy), "right-third": (r, cy), "center-third": (cx, b),
+            "left-two-thirds": (self.x + self.w * 0.23, b), "right-two-thirds": (self.x + self.w * 0.77, b),
         }[zone]
 
 
@@ -297,6 +313,7 @@ class Live:
         self.screen = Screen()
         self.mouse = None
         self.window = None           # address of the throwaway window
+        self.helper = None           # address of the second one, while a test uses it
         self.titlebar = False
         self.keys = None             # the helper holding SUPER down, while it runs
         self.before_focus = active_address()
@@ -346,10 +363,19 @@ class Live:
         self.home = min(spots, key=overlap)
         self.home = (int(self.home[0]), int(self.home[1]))
 
-    def place(self, x, y, w, h):
-        sel = f'"address:{self.window}"'
-        lua(f'hl.dispatch(hl.dsp.window.resize({{ x = {int(w)}, y = {int(h)}, relative = false, window = {sel} }})) '
-            f'hl.dispatch(hl.dsp.window.move({{ x = {int(x)}, y = {int(y)}, relative = false, window = {sel} }})) '
+    def place(self, x, y, w, h, address=None):
+        sel = f'"address:{address or self.window}"'
+        # Hyprland resizes a window around its middle and rounds each side on its
+        # own, so a window that crosses the screen's zero line while it grows comes
+        # out 1 px too wide. So: first put its middle where it will end up (as
+        # window-snap.lua does), then resize, then set the exact place.
+        now = client(address or self.window)["size"]
+
+        def move(to_x, to_y):
+            return f'hl.dispatch(hl.dsp.window.move({{ x = {int(to_x)}, y = {int(to_y)}, relative = false, window = {sel} }})) '
+        lua(move(x + (w - now[0]) // 2, y + (h - now[1]) // 2)
+            + f'hl.dispatch(hl.dsp.window.resize({{ x = {int(w)}, y = {int(h)}, relative = false, window = {sel} }})) '
+            + move(x, y) +
             f'hl.dispatch(hl.dsp.window.alter_zorder({{ mode = "top", window = {sel} }}))')
 
     def reset(self, w=600, h=400, at=None):
@@ -456,15 +482,17 @@ class Live:
 
         self.expect(held_log.count("drag started") == 1, f"expected one 'drag started' while held, log:\n{held_log}")
         self.expect("drop" not in held_log, f"the drag was ended while the button was still down:\n{held_log}")
-        self.expect(state == "drag", f"snap.lua was not following the drag (state {state})")
+        self.expect(state == "drag", f"window-snap.lua was not following the drag (state {state})")
         sizes = {(r["ww"], r["wh"]) for r in rows}
         self.expect(sizes == {(600, 400)}, f"the window changed size during the drag: {sorted(sizes)}")
         grips = [(r["cx"] - r["wx"], r["cy"] - r["wy"]) for r in rows[3:]]
         spread = max(max(g[0] for g in grips) - min(g[0] for g in grips), max(g[1] for g in grips) - min(g[1] for g in grips))
         # Hyprland itself lets the window trail the pointer by up to 2.5 px either
-        # way (whole pixels only), so up to 5 px of play is normal. More is not.
-        self.expect(spread <= 5.5, f"the window did not stay under the pointer (grip wandered {spread:.1f} px)")
-        self.expect(abs((px - at[0]) - 100) <= 4.5, f"grip ended at {px - at[0]:.1f} px, started at 100")
+        # way (whole pixels only), so up to 5 px of play is normal. More is not,
+        # unless the magnet is on: then a window near an edge is held back on purpose.
+        play = self.magnet_reach()
+        self.expect(spread <= 5.5 + 2 * play, f"the window did not stay under the pointer (grip wandered {spread:.1f} px)")
+        self.expect(abs((px - at[0]) - 100) <= 4.5 + play, f"grip ended at {px - at[0]:.1f} px, started at 100")
         self.expect("-> none" in after_log, f"a drop in the middle should do nothing, log:\n{after_log}")
         self.expect(self.geometry()[1] == [600, 400], "the window changed size at the drop")
         return f"{len(rows)} looks at 40 ms, grip wandered {spread:.1f} px, no early end"
@@ -608,7 +636,7 @@ class Live:
         self.mouse.glide(30, 20, 0.3)
         time.sleep(0.2)
         before = self.geometry()
-        time.sleep(3.0)                      # longer than snap.lua looks for a drag to start
+        time.sleep(3.0)                      # longer than window-snap.lua looks for a drag to start
         self.expect(self.geometry() == before, f"the window crept while held still: {before} -> {self.geometry()}")
         self.expect("drop" not in self.log_since(mark), "the drag was ended during the pause")
         self.mouse.glide_to(*s.spot("left"), 0.5)
@@ -637,7 +665,7 @@ class Live:
 
         # The same shaky click on a snapped window must not un-snap it.
         want_at, want_size = self.screen.window("left", self.titlebar)
-        lua(f'hl.dispatch(hl.dsp.focus({{ window = "address:{self.window}" }})) chris_snap("left")')
+        lua(f'hl.dispatch(hl.dsp.focus({{ window = "address:{self.window}" }})) window_snap.snap("left")')
         time.sleep(0.8)
         self.expect(self.geometry() == (want_at, want_size), f"set-up: not snapped left: {self.geometry()}")
         self.press_titlebar(along=200)
@@ -673,14 +701,162 @@ class Live:
         self.expect(ms <= SNAP_WITHIN_MS, f"snapped only after {ms:.0f} ms")
         return f"SUPER + drag from the middle of the window: filled the screen {ms:.0f} ms after letting go"
 
+    def setting(self, name, value=None):
+        """Read one of window-snap.lua's settings, or change it for a test (nothing
+        is written to disk: a Hyprland reload brings your own settings back)."""
+        if value is None:
+            return lua_value(f"window_snap.settings.{name}")
+        lua(f"window_snap.settings.{name} = {value}")
+
+    def magnet_reach(self):
+        """How far (px) the magnet can hold a window away from the pointer: 0 when it is off."""
+        return float(self.setting("magnet_distance")) if self.setting("magnet") == "true" else 0
+
+    def grab_for_magnet(self):
+        """Press the titlebar and start the drag with a small slow move. Returns the
+        grip: pointer minus window. (Measured only now: a drag starts at the first
+        pointer movement, so the grip is not quite where the press was.)"""
+        self.press_titlebar(along=60)
+        self.mouse.glide(14, 14, 0.4)
+        time.sleep(0.15)
+        px, py = cursor()
+        at, _ = self.geometry()
+        return px - at[0], py - at[1]
+
+    def thirds_test(self, zone):
+        def run():
+            before = self.setting("thirds")
+            self.setting("thirds", '"on"')
+            try:
+                return self.zone_test(zone)()
+            finally:
+                self.setting("thirds", f'"{before}"')
+        return run
+
+    def open_helper(self, snap_left=True):
+        """A second throwaway window, snapped to the left half (or left as it opens)."""
+        if shutil.which("kitty"):
+            command = f"kitty --class {HELPER_CLASS} --title 'snap test 2 (closes itself)' -o confirm_os_window_close=0 sleep 300"
+        else:
+            command = f"foot --app-id {HELPER_CLASS} --title 'snap test 2 (closes itself)' sleep 300"
+        lua(f'hl.exec_cmd("{command}")')
+        for _ in range(80):
+            time.sleep(0.1)
+            found = [c for c in clients() if c["class"] == HELPER_CLASS]
+            if found:
+                self.helper = found[0]["address"]
+                break
+        if not self.helper:
+            raise Failed("the second throwaway window did not open")
+        time.sleep(0.7)
+        if not snap_left:
+            return None
+        lua(f'hl.dispatch(hl.dsp.focus({{ window = "address:{self.helper}" }})) window_snap.snap("left")')
+        time.sleep(0.6)
+        c = client(self.helper)
+        want = self.screen.window("left", self.titlebar)
+        self.expect((c["at"], c["size"]) == want, f"set-up: the second window is not snapped left: {c['at']} {c['size']}")
+        return c["at"], c["size"]
+
+    def close_helper(self):
+        if self.helper:
+            try:
+                lua(f'hl.dispatch(hl.dsp.window.close({{ window = "address:{self.helper}" }}))')
+            except RuntimeError:
+                pass
+            self.helper = None
+            time.sleep(0.4)
+
+    def test_fills_the_space_left_over(self):
+        """A window snapped left and made 150 px wider; the test window, dragged to
+        the right edge, must fill exactly what is left."""
+        if self.setting("fill_leftover") != "true":
+            self.notes.append("fill_leftover is off in your settings: not tested")
+            return "skipped (fill_leftover = off)"
+        try:
+            at, size = self.open_helper()
+            wider = [size[0] + 150, size[1]]
+            self.place(at[0], at[1], wider[0], wider[1], self.helper)
+            time.sleep(0.5)
+            c = client(self.helper)
+            self.expect((c["at"], c["size"]) == (at, wider), f"set-up: could not widen the second window: {c['at']} {c['size']}")
+
+            self.reset()
+            want_at, want_size = self.screen.window("right", self.titlebar, self.screen.leftover("right", at, wider))
+            self.press_titlebar()
+            self.mouse.glide_to(*self.screen.spot("right"), 0.5)
+            time.sleep(0.4)
+            self.expect(preview_up(), "no preview box while holding at the right edge")
+            self.shot("preview-leftover")
+            ms = self.let_go(want_at, want_size)
+            self.expect(ms is not None, f"did not fill the space left over: window is {self.geometry()}, "
+                                        f"wanted {want_at} {want_size}")
+            gap = want_at[0] - self.screen.border - (at[0] + wider[0] + self.screen.border)
+            c = client(self.helper)
+            self.expect((c["at"], c["size"]) == (at, wider), "the window it snapped beside was moved or resized")
+            return f"beside a window made 150 px wider: {want_size[0]}x{want_size[1]}, {gap:.0f} px gap, no overlap"
+        finally:
+            self.close_helper()
+
+    def test_magnet(self):
+        """With magnet = on, a window dragged to within a few px of another one
+        sticks to it, with the usual gap, on all four sides. And a window that is
+        stuck still counts as being dragged."""
+        if self.setting("magnet") != "true":
+            self.notes.append("magnet is off in your settings: not tested (magnet = on, then hyprctl reload)")
+            return "skipped (magnet = off)"
+        s = self.screen
+        border, bar, gap = int(s.border), int(s.bar if self.titlebar else 0), int(2 * s.gaps_in)
+        hx, hy, hw, hh = int(s.x + s.w / 2 - 200), int(s.y + s.h / 2 - 100), 360, 240
+        w, h = 300, 200
+        apart = border + gap + border      # between the insides of two windows that stick
+        # name: (where the window would be if nothing held it, where it must stick, which way)
+        cases = {
+            "right": ((hx + hw + apart + 6, hy + 40), hx + hw + apart, 0),
+            "left": ((hx - apart - w - 6, hy + 40), hx - apart - w, 0),
+            "below": ((hx + 30, hy + hh + apart + bar + 6), hy + hh + apart + bar, 1),
+            "above": ((hx + 30, hy - bar - apart - h - 6), hy - bar - apart - h, 1),
+        }
+        try:
+            self.open_helper(snap_left=False)
+            for name, (wanted, stuck, axis) in cases.items():
+                self.place(hx, hy, hw, hh, self.helper)
+                self.reset(w, h, at=(int(s.x + 60), int(s.y + (560 if name == "below" else 80))))
+                mark = self.log_mark()
+                gx, gy = self.grab_for_magnet()
+                self.mouse.goto(wanted[0] + gx, wanted[1] + gy, 0.6)
+                time.sleep(0.5)
+                held = self.geometry()[0]
+                self.expect(held[axis] == stuck, f"{name}: did not stick: window at {held}, wanted {'xy'[axis]} = {stuck}")
+                self.expect(stats()["state"] == "drag", f"{name}: the stuck window no longer counts as dragged")
+                self.expect("drop" not in self.log_since(mark), f"{name}: the drag was ended while the button was down")
+                self.let_go()
+                time.sleep(0.3)
+                self.expect(self.geometry() == (held, [w, h]), f"{name}: moved or resized at the drop: {self.geometry()}")
+                self.expect("-> none" in self.log_since(mark), f"{name}: log:\n{self.log_since(mark)}")
+
+            # 25 px away is too far: the window stays with the pointer.
+            self.place(hx, hy, hw, hh, self.helper)
+            self.reset(w, h, at=(int(s.x + 60), int(s.y + 80)))
+            gx, gy = self.grab_for_magnet()
+            far = hx + hw + apart + 25
+            self.mouse.goto(far + gx, hy + 40 + gy, 0.6)
+            time.sleep(0.4)
+            x = self.geometry()[0][0]
+            self.let_go()
+            self.expect(abs(x - far) <= 3, f"25 px away: the window should be at about {far}, is at {x}")
+            return f"sticks on all four sides with a {gap} px gap, not from 25 px away; a stuck window stays dragged"
+        finally:
+            self.close_helper()
+
     def test_nothing_runs_at_rest(self):
         self.reset()
         time.sleep(2.2)                      # let the short look after a focus change run out
         first = stats()
         time.sleep(1.5)
         second = stats()
-        self.expect(first["state"] == "idle", f"snap.lua is still busy: {first}")
-        self.expect(first["ticks"] == second["ticks"], f"snap.lua is still ticking at rest: {first} -> {second}")
+        self.expect(first["state"] == "idle", f"window-snap.lua is still busy: {first}")
+        self.expect(first["ticks"] == second["ticks"], f"window-snap.lua is still ticking at rest: {first} -> {second}")
         return f"no timer ran in 1.5 s at rest ({second['ticks']} looks in total so far, {second['asks']} nudges)"
 
     # -- running -------------------------------------------------------------
@@ -698,6 +874,12 @@ class Live:
             ("long pause in the middle of a drag", self.test_long_pause_in_the_middle_of_a_drag),
             ("clicks do nothing", self.test_clicks_do_nothing),
             ("super drag from a window without focus", self.test_super_drag),
+            ("fills the space left over beside a widened window", self.test_fills_the_space_left_over),
+        ]
+        out += [(f"thirds, zone {z}: preview, then snaps on letting go", self.thirds_test(z))
+                for z in ("left-third", "center-third", "right-two-thirds")]
+        out += [
+            ("magnet: windows stick to each other", self.test_magnet),
             ("nothing runs at rest", self.test_nothing_runs_at_rest),
         ]
         return out
@@ -705,8 +887,8 @@ class Live:
     def run(self, words):
         if hypr("configerrors").strip():
             raise RuntimeError("Hyprland reports config errors: fix those first (hyprctl configerrors)")
-        if "ticks=" not in lua_value("chris_snap_stats and chris_snap_stats()"):
-            raise RuntimeError("snap.lua is not loaded (no chris_snap_stats)")
+        if "ticks=" not in lua_value("window_snap and window_snap.stats()"):
+            raise RuntimeError("window-snap.lua is not loaded (see the README: the line for hyprland.lua)")
         self.wait_for_still_pointer()
         self.open_window()
         self.mouse = FakeMouse()
@@ -750,6 +932,7 @@ class Live:
             if self.mouse:
                 self.mouse.close()
             self.release_super()
+            self.close_helper()
             if self.window:
                 lua(f'hl.dispatch(hl.dsp.window.close({{ window = "address:{self.window}" }}))')
             time.sleep(0.3)

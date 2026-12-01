@@ -19,7 +19,7 @@ import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-loader = importlib.machinery.SourceFileLoader("snaptest", os.path.expanduser("~/.local/bin/snap-test"))
+loader = importlib.machinery.SourceFileLoader("snaptest", os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "tests", "snap-test"))
 spec = importlib.util.spec_from_loader("snaptest", loader)
 st = importlib.util.module_from_spec(spec)
 loader.exec_module(st)
@@ -100,12 +100,12 @@ class Events(threading.Thread):
             *lines, buf = buf.split(b"\n")
             for line in lines:
                 self.total += 1
-                if line.startswith(b"custom>>snap-preview"):
+                if line.startswith(b"custom>>window-snap"):
                     self.custom += 1
 
 
 def snap_loaded():
-    return "ticks=" in st.lua_value("chris_snap_stats and chris_snap_stats()")
+    return "ticks=" in st.lua_value("window_snap and window_snap.stats()")
 
 
 def snap_stats():

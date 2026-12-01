@@ -59,3 +59,32 @@
   - A repeat run is cheap and turns "one number" into "a number I trust".
   - A measuring script found something unrelated: another program was starting about 350 processes a second.
   - Know why a thing works, not just that it works. The tiled-drag case passes because of an animation.
+
+## 2026-11-30: Window Snap 2.0, made ready to share
+- **Why:** Chris wants to share it as a community plugin. A pull request to Omarchy itself was a long queue, so
+  it goes on the plugin marketplace instead.
+- **Built:**
+  - **Thirds on wide screens.** On a 21:9 or wider screen the side edges give thirds. The bottom edge gives the
+    centre third and the two-thirds pieces. Ordinary screens work exactly as before.
+  - **Fill the space left over.** Snap a window left, make it wider, snap another right: the second fills what is left.
+  - **Magnet.** Windows stick to each other on all four sides. This turned out to be a switch Hyprland already
+    has (`general.snap`), so it cost a few lines instead of a new feature.
+  - **A settings file** (`~/.config/window-snap.conf`): ten plain `name = value` lines, all optional. A typo is
+    noted in the log and the default is used, so a bad file can never stop the snapping.
+  - **Repacked as a real plugin:** the repo root is the plugin, so `omarchy plugin add <repo address>` installs it.
+    New name and ID (the old one, `dhh.snap-preview`, looked like it came from Omarchy's author). README, MIT licence.
+- **Broke:** the new Lua file would not load. Cause: Hyprland runs Lua 5.5, where the variable of a `for` loop
+  cannot be changed. Found in seconds because the unit tests load the real file.
+- **Broke (in the test tool, not the product):**
+  - A test window came out 1 px too wide when the tool resized it. Same cause as an old product bug: Hyprland
+    resizes around the middle and rounds each side on its own. The tool now moves, resizes, moves, like the product.
+  - The magnet test missed by 12 px. Cause: a drag starts at the first pointer movement, so with a fast fake mouse
+    the "grip" is one step away from where the button went down. The test now measures the grip after the drag starts.
+- **Tests:** 236 unit checks (was 144). 23 real drags (was 18): thirds, fill-the-space and the magnet are new.
+  All 23 pass with the magnet on. With the magnet off, 21 of 22 passed and the one miss was the test tool glitch
+  above, fixed and re-run for the thirds tests; the full magnet-off set was not re-run after that last fix.
+- **Learned:**
+  - Look for what the platform already does before building it. The magnet was already in Hyprland.
+  - A "wrong" number in a test is worth chasing. The 12 px looked like a product bug and was the test's own doing,
+    but I only knew that after measuring the grip 25 times a second.
+  - One zone check costs about 3 millionths of a second, so the new rules add nothing you could measure.

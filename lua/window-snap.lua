@@ -1,4 +1,5 @@
--- Windows-style snapping for floating windows (Chris, 2026-11-27; reworked 2026-11-28).
+-- Window Snap: Windows-style snapping for floating windows on Omarchy.
+-- https://github.com/cbcarlson3/omarchy-snap (MIT licence)
 --
 -- Drag a floating window by its titlebar, or with SUPER + left drag. While you
 -- drag, a see-through box shows where it will land. Let go with the pointer:
@@ -8,6 +9,18 @@
 --   at the bottom edge, close to a corner          -> that quarter
 -- Only the pointer counts, as in Windows: where the window itself hangs does not.
 -- Drag a snapped window away from the edges and it goes back to its old size.
+--
+-- On a wide screen (21:9 and wider) the side edges give thirds instead of
+-- halves, and the bottom edge gives the rest: its middle is the centre third,
+-- either side of the middle is two thirds.
+--
+-- A window snapped beside one that is already snapped fills the space that one
+-- leaves, so two windows never overlap after you have resized the first.
+--
+-- With `magnet = on`, a window dragged close to another one sticks to its side.
+--
+-- Settings: copy settings.example.conf (next to this folder) to
+-- ~/.config/window-snap.conf, change what you like, then run `hyprctl reload`.
 --
 -- How it knows about a drag (Hyprland has no drag events, and the titlebar
 -- plugin hides the mouse button from key binds):
@@ -19,14 +32,33 @@
 --     early, and the snap happens the moment you let go.
 -- Nothing runs while no window is being dragged: no timer, no helper program.
 --
--- The preview box is the dhh.snap-preview shell plugin.
--- Each drag is logged to $XDG_RUNTIME_DIR/snap.log (cleared on reboot).
--- Tests: run `snap-test` (~/.local/bin/snap-test).
+-- The preview box is drawn by SnapPreview.qml, the shell half of this plugin.
+-- Each drag is logged to $XDG_RUNTIME_DIR/window-snap.log (cleared on reboot).
+-- Tests: tests/snap-test.
 
-local EDGE = 20            -- how close (px) the pointer must get to a screen edge
+-- What you can change, with the defaults. Do not edit them here (an update
+-- would undo it): put the ones you want different in ~/.config/window-snap.conf.
+local set = {
+  edge = 20,             -- how close (px) the pointer must get to a screen edge
+  corner = 25,           -- how much of each edge counts as a corner, in percent (0 = no corners)
+  top_edge = "full",     -- the top edge fills the screen ("full"), or does nothing ("off")
+  thirds = "auto",       -- thirds instead of halves: "auto" (wide screens only), "on", "off"
+  fill_leftover = true,  -- a window snapped beside a snapped one fills the space left over
+  restore_size = true,   -- dragging a snapped window away gives it its old size back
+  preview = true,        -- show the see-through box while dragging
+  preview_opacity = 32,  -- how solid the box is, in percent (0 = outline only)
+  magnet = false,        -- a dragged window sticks to the sides of other windows and of the screen
+  magnet_distance = 10,  -- how close (px) it has to get before it sticks
+}
+local LIMITS = { edge = { 1, 200 }, corner = { 0, 45 }, preview_opacity = { 0, 100 }, magnet_distance = { 1, 40 } }
+local CHOICES = { top_edge = { full = true, off = true }, thirds = { auto = true, on = true, off = true } }
+local YES_NO = { on = true, yes = true, ["true"] = true, off = false, no = false, ["false"] = false }
+
 local EDGE_KEEP = 12       -- once the box is up, this much further before it goes away (no flicker)
-local CORNER_SHARE = 0.25  -- this much of the screen height/width from a corner counts as the corner
-local CORNER_MIN = 160     -- ...but never less than this many px
+local CORNER_MIN = 160     -- a corner is never smaller than this many px
+local WIDE = 2.0           -- a screen at least this many times wider than tall gets thirds (21:9 is 2.33)
+local FILL_MIN = 200       -- never squeeze a window into leftover space narrower than this (px)
+local TESTED = { ["0.56.2"] = true }  -- Hyprland versions the drag detection was tested on
 local MIN_DRAG = 16        -- a drag shorter than this (px) is a click: it never snaps or un-snaps
 local TICK_MS = 40         -- how often it looks while a window is being dragged
 local WATCH_TICKS = 40     -- how long (ticks) it looks for a drag after a window gets focus
@@ -37,8 +69,9 @@ local DRIFT_SURE = 14      -- ...this far, and asking is not possible -> the dra
 local KEEPALIVE_TICKS = 25 -- repeat the box to the shell this often (it hides the box if we go quiet)
 local TITLEBAR_TAG = "omarchy-floating-workspace"  -- windows Omarchy gives a titlebar
 local RUN = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
-local LOG = RUN .. "/snap.log"
-local SIZES = RUN .. "/snap-sizes"  -- remembered sizes, kept in a file so a config reload does not forget them
+local LOG = RUN .. "/window-snap.log"
+local SIZES = RUN .. "/window-snap-sizes"  -- remembered sizes, kept in a file so a config reload does not forget them
+local SETTINGS = (os.getenv("XDG_CONFIG_HOME") or ((os.getenv("HOME") or "") .. "/.config")) .. "/window-snap.conf"
 
 local snapped = {}  -- window address -> { x, y, w, h = where it was snapped to, ow, oh = its size before }
 local drag = nil    -- the drag being followed, or nil (fields are set in begin())
@@ -57,6 +90,47 @@ local function log(line)
     file:close()
   end
 end
+
+-- Read ~/.config/window-snap.conf: lines of `name = value`, `#` starts a
+-- comment. No file means the defaults. A line that makes no sense is skipped
+-- and noted in the log; it never stops the snapping from working.
+local function load_settings()
+  local file = io.open(SETTINGS, "r")
+  if not file then return end
+  for text in file:lines() do
+    local line = text:gsub("#.*$", "")
+    local name, value = line:match("^%s*([%w_]+)%s*=%s*(.-)%s*$")
+    if name then
+      name = name:lower()
+      value = value:lower():gsub("^[\"']", ""):gsub("[\"']$", "")
+      local default = set[name]
+      if default == nil then
+        log("settings: there is no setting called '" .. name .. "'")
+      elseif type(default) == "number" then
+        local n = tonumber(value)
+        if n then
+          set[name] = math.max(LIMITS[name][1], math.min(LIMITS[name][2], n))
+        else
+          log("settings: " .. name .. " needs a number, not '" .. value .. "'")
+        end
+      elseif type(default) == "boolean" then
+        if YES_NO[value] ~= nil then
+          set[name] = YES_NO[value]
+        else
+          log("settings: " .. name .. " needs on or off, not '" .. value .. "'")
+        end
+      elseif CHOICES[name][value] then
+        set[name] = value
+      else
+        log("settings: " .. name .. " cannot be '" .. value .. "'")
+      end
+    elseif line:match("%S") then
+      log("settings: could not read the line '" .. line .. "'")
+    end
+  end
+  file:close()
+end
+pcall(load_settings)
 
 local function side(cfg, name)
   if type(cfg) == "table" then return cfg[name] or 0 end
@@ -99,37 +173,59 @@ end
 -- Which zone the pointer c is in on monitor m, or nil. `keep` is true while the
 -- preview box is up: the edges then reach a little further, so the box does not
 -- flicker when the pointer hovers right at the limit.
+-- Does this screen get thirds instead of halves?
+local function thirds(m)
+  if set.thirds ~= "auto" then return set.thirds == "on" end
+  local mw, mh = screen_size(m)
+  return mw / mh >= WIDE
+end
+
+-- How far (px) a corner reaches along an edge that is `length` px long.
+local function corner(length)
+  if set.corner <= 0 then return 0 end
+  return math.max(CORNER_MIN, length * set.corner / 100)
+end
+
 local function zone(m, c, keep)
   local mw, mh = screen_size(m)
   local x, y = c.x - m.position.x, c.y - m.position.y
-  local edge = EDGE + (keep and EDGE_KEEP or 0)
-  local corner_y = math.max(CORNER_MIN, mh * CORNER_SHARE)
-  local corner_x = math.max(CORNER_MIN, mw * CORNER_SHARE)
+  local edge = set.edge + (keep and EDGE_KEEP or 0)
+  local corner_y, corner_x = corner(mh), corner(mw)
+  local wide = thirds(m)
+  -- With thirds, a side is a third of the screen and a corner a sixth.
+  local piece, small = wide and "-third" or "", wide and "-sixth" or ""
 
   local left, right = x <= edge, x >= mw - edge
   if left or right then
     -- On a side edge: its top and bottom quarters are the corners.
     local name = left and "left" or "right"
-    if y < corner_y then return "top-" .. name end
-    if y > mh - corner_y then return "bottom-" .. name end
-    return name
+    if y < corner_y then return "top-" .. name .. small end
+    if y > mh - corner_y then return "bottom-" .. name .. small end
+    return name .. piece
   end
   if y <= edge then
-    if x < corner_x then return "top-left" end
-    if x > mw - corner_x then return "top-right" end
-    return "full"
+    if x < corner_x then return "top-left" .. small end
+    if x > mw - corner_x then return "top-right" .. small end
+    return set.top_edge == "full" and "full" or nil
   end
   if y >= mh - edge then
-    -- The bottom edge only counts close to a corner: the middle is for
-    -- parking a window half off the screen.
-    if x <= corner_x / 2 then return "bottom-left" end
-    if x >= mw - corner_x / 2 then return "bottom-right" end
+    if corner_x > 0 and x <= corner_x / 2 then return "bottom-left" .. small end
+    if corner_x > 0 and x >= mw - corner_x / 2 then return "bottom-right" .. small end
+    -- Between the corners the bottom edge does nothing (it is for parking a
+    -- window half off the screen), except with thirds: then it gives the
+    -- pieces the side edges cannot.
+    if wide then
+      if x < mw / 3 then return "left-two-thirds" end
+      if x > mw * 2 / 3 then return "right-two-thirds" end
+      return "center-third"
+    end
   end
   return nil
 end
 
--- The box (logical px) a zone covers on monitor m: screen minus bar and gaps.
-local function area(where, m)
+-- The part of monitor m that windows may use (logical px): the screen minus
+-- the bar and the outer gaps. Also returns the gap between two windows.
+local function work(m)
   local mw, mh = screen_size(m)
   local res = m.reserved or {}
   local out = option("general.gaps_out", 0)
@@ -139,9 +235,17 @@ local function area(where, m)
   local ay = m.position.y + (res.top or 0) + side(out, "top")
   local aw = mw - (res.left or 0) - (res.right or 0) - side(out, "left") - side(out, "right")
   local ah = mh - (res.top or 0) - (res.bottom or 0) - side(out, "top") - side(out, "bottom")
+  return ax, ay, aw, ah, gin * 2
+end
 
-  local half_w, half_h = (aw - gin * 2) / 2, (ah - gin * 2) / 2
-  local x2, y2 = ax + half_w + gin * 2, ay + half_h + gin * 2
+-- The box a zone covers on monitor m.
+local function area(where, m)
+  local ax, ay, aw, ah, gap = work(m)
+  local half_w, half_h = (aw - gap) / 2, (ah - gap) / 2
+  local x2, y2 = ax + half_w + gap, ay + half_h + gap
+  local third = (aw - gap * 2) / 3
+  local two = third * 2 + gap
+  local t2, t3 = ax + third + gap, ax + two + gap
 
   return ({
     ["full"]         = { ax, ay, aw, ah },
@@ -151,6 +255,16 @@ local function area(where, m)
     ["top-right"]    = { x2, ay, half_w, half_h },
     ["bottom-left"]  = { ax, y2, half_w, half_h },
     ["bottom-right"] = { x2, y2, half_w, half_h },
+
+    ["left-third"]         = { ax, ay, third, ah },
+    ["center-third"]       = { t2, ay, third, ah },
+    ["right-third"]        = { t3, ay, third, ah },
+    ["left-two-thirds"]    = { ax, ay, two, ah },
+    ["right-two-thirds"]   = { t2, ay, two, ah },
+    ["top-left-sixth"]     = { ax, ay, third, half_h },
+    ["top-right-sixth"]    = { t3, ay, third, half_h },
+    ["bottom-left-sixth"]  = { ax, y2, third, half_h },
+    ["bottom-right-sixth"] = { t3, y2, third, half_h },
   })[where]
 end
 
@@ -203,11 +317,61 @@ local function forget(address)
   end
 end
 
-local function snap(w, where, m)
+local function border_size()
+  return tonumber(option("general.border_size", 0)) or 0
+end
+
+-- Fill the space left over. `r` is the usual box for a zone at the left or
+-- right side of monitor m, about to be given to window w. If a snapped window
+-- already sits at the other side and does not end on one of the usual lines
+-- (you made it wider or narrower), return a box that reaches up to it instead.
+local function fill(r, m, w)
+  local ax, _, aw, _, gap = work(m)
+  local at_left = math.abs(r[1] - ax) < 1
+  local at_right = math.abs(r[1] + r[3] - (ax + aw)) < 1
+  if at_left == at_right then return r end  -- it spans the screen, or touches neither side
+
+  local border = border_size()
+  local workspace = w.workspace and w.workspace.id
+  local taken = 0  -- how far in the widest window at the other side reaches (px)
+  for address in pairs(snapped) do
+    local n = address ~= w.address and find(address) or nil
+    if n and usable(n) and n.workspace and n.workspace.id == workspace then
+      -- Its box, with the border and titlebar drawn around it.
+      local x0, x1 = n.at.x - border, n.at.x + n.size.x + border
+      local y0, y1 = n.at.y - border - titlebar(n), n.at.y + n.size.y + border
+      if y0 < r[2] + r[4] - 1 and y1 > r[2] + 1 then  -- beside the box, not above or below it
+        if at_right and math.abs(x0 - ax) <= 3 then taken = math.max(taken, x1 - ax) end
+        if at_left and math.abs(x1 - (ax + aw)) <= 3 then taken = math.max(taken, ax + aw - x0) end
+      end
+    end
+  end
+  if taken <= 0 then return r end
+
+  -- A neighbour that ends on a usual line needs nothing special (and with
+  -- thirds, one third taken must not turn the other side into two thirds).
+  local third = (aw - gap * 2) / 3
+  local lines = thirds(m) and { third, third * 2 + gap } or { (aw - gap) / 2 }
+  for _, line in ipairs(lines) do
+    if math.abs(taken - line) <= 3 then return r end
+  end
+  local width = aw - taken - gap
+  if width < math.max(FILL_MIN, aw * 0.15) then return r end  -- too little left: overlap instead
+  return { at_right and (ax + aw - width) or ax, r[2], width, r[4] }
+end
+
+-- The box window w gets when it is let go in a zone on monitor m.
+local function target(where, m, w)
   local r = area(where, m)
+  if r and set.fill_leftover then r = fill(r, m, w) end
+  return r
+end
+
+local function snap(w, where, m)
+  local r = target(where, m, w)
   if not r then return end
   -- The border and titlebar are drawn outside the window, so leave room for them.
-  local border = tonumber(option("general.border_size", 0)) or 0
+  local border = border_size()
   local bar = titlebar(w)
   local x, y = f(r[1] + border), f(r[2] + border + bar)
   local width, height = f(r[3] - border * 2), f(r[4] - border * 2 - bar)
@@ -219,25 +383,33 @@ local function snap(w, where, m)
   place(w, x, y, width, height)
 end
 
--- Show the box for a zone, or hide it (where = nil). It goes to the shell as a
--- Hyprland "custom" event: no program is started, and the messages cannot
--- overtake each other.
-local function preview(where, m)
+-- Show the preview box at r = { x, y, width, height }, or hide it (r = nil).
+-- It goes to the shell as a Hyprland "custom" event: no program is started,
+-- and the messages cannot overtake each other.
+local function preview(r)
   local message = nil
-  if where and m then
-    local r = area(where, m)
-    message = string.format("show %d %d %d %d", f(r[1]), f(r[2]), f(r[3]), f(r[4]))
+  if r and set.preview then
+    message = string.format("show %d %d %d %d %d", f(r[1]), f(r[2]), f(r[3]), f(r[4]), f(set.preview_opacity))
   end
   if message == box then
     box_age = box_age + 1
     if not message or box_age < KEEPALIVE_TICKS then return end
   end
   box, box_age = message, 0
-  hl.dispatch(hl.dsp.event("snap-preview " .. (message or "hide")))
+  hl.dispatch(hl.dsp.event("window-snap " .. (message or "hide")))
 end
 
--- How far to nudge the pointer when asking. Hyprland's own edge snapping (off by
--- default) holds a window still near an edge, so the nudge must be bigger than that.
+-- The magnet is Hyprland's own edge snapping, which is off unless asked for:
+-- a dragged window sticks to the sides of other windows and of the screen,
+-- keeping the usual gap. With `magnet = off` Hyprland's setting is left alone.
+if set.magnet then
+  pcall(hl.config, { general = { snap = {
+    enabled = true, window_gap = set.magnet_distance, monitor_gap = set.magnet_distance, respect_gaps = true,
+  } } })
+end
+
+-- How far to nudge the pointer when asking. Hyprland's edge snapping holds a
+-- window still near an edge, so the nudge must be bigger than that.
 local own_gap = 0
 if option("general.snap.enabled", false) == true then
   own_gap = math.max(tonumber(option("general.snap.window_gap", 10)) or 10,
@@ -289,6 +461,7 @@ local function begin(w, c)
     rest = 0,                              -- looks in a row with the pointer not moving
     far = false,                           -- the pointer has gone at least MIN_DRAG from the start
     ask = false,                           -- Hyprland announced a window: check the button now
+    where = nil, screen = nil, rect = nil, -- the zone the pointer is in, on which screen, and its box
   }
   log("drag started")
 end
@@ -302,7 +475,7 @@ local function finish(w, at, why)
   local m = hl.get_monitor_at(at.x, at.y) or hl.get_monitor_at_cursor()
   local wx, wy, ww, wh = w.at.x, w.at.y, w.size.x, w.size.y  -- where it was dropped, for the log
   local far = d.far or math.max(math.abs(at.x - d.sx), math.abs(at.y - d.sy)) >= MIN_DRAG
-  local where = (m and far) and zone(m, at, box ~= nil) or nil
+  local where = (m and far) and zone(m, at, d.where ~= nil) or nil
   preview(nil)
 
   local s = snapped[d.address]
@@ -310,6 +483,9 @@ local function finish(w, at, why)
   if where then
     snap(w, where, m)
     did = where
+  elseif s and far and not set.restore_size then
+    forget(d.address)
+    did = "none (left its slot, size kept)"
   elseif s and far then
     -- Pulled off a snap: back to the old size, with the pointer still over the
     -- same part of the titlebar.
@@ -372,7 +548,14 @@ local function follow()
   if not drag.far and math.max(math.abs(c.x - drag.sx), math.abs(c.y - drag.sy)) >= MIN_DRAG then
     drag.far = true
   end
-  preview(drag.far and zone(m, c, box ~= nil) or nil, m)
+  -- Work the box out only when the pointer enters another zone (or screen).
+  local where = drag.far and zone(m, c, drag.where ~= nil) or nil
+  local screen = m.position.x .. "," .. m.position.y
+  if where ~= drag.where or screen ~= drag.screen then
+    drag.where, drag.screen = where, screen
+    drag.rect = where and target(where, m, w) or nil
+  end
+  preview(drag.rect)
   return true
 end
 
@@ -501,7 +684,7 @@ hl.on("window.close", function(w)
 end)
 
 -- The box draws itself in and out, so Hyprland should not add its own fade.
-hl.layer_rule({ match = { namespace = "^dhh-snap-preview$" }, no_anim = true, animation = "none" })
+hl.layer_rule({ match = { namespace = "^window-snap-preview$" }, no_anim = true, animation = "none" })
 
 -- Start-up. This file runs from scratch at login, and again after every config
 -- reload. At login Hyprland is still starting (no screens yet) and there is
@@ -523,16 +706,26 @@ pcall(function()
   file:close()
   if size > 200000 then io.open(LOG, "w"):close() end  -- keep the log small
 end)
+-- Drag detection leans on how Hyprland behaves, so say when this one is new to us.
+pcall(function()
+  local version = type(hl.version) == "function" and hl.version() or hl.version
+  version = tostring(version or ""):match("%d+%.%d+%.%d+")
+  if version and not TESTED[version] then
+    log("note: Window Snap has not been tested on Hyprland " .. version .. " (tested on 0.56.2)")
+  end
+end)
 
--- For testing by hand: hyprctl dispatch "chris_snap('right')"
-function _G.chris_snap(where)
-  local w = hl.get_active_window()
-  if w and usable(w) and w.monitor then snap(w, where, w.monitor) end
-end
-
--- For the tests (see ~/.local/bin/snap-test).
-_G.chris_snap_zone = zone
-function _G.chris_snap_stats()
-  return string.format("ticks=%d asks=%d state=%s", stats.ticks, stats.asks,
-    drag and "drag" or (watch and "watch" or "idle"))
-end
+-- For trying things by hand and for the tests (tests/snap-test):
+--   hyprctl eval 'window_snap.snap("right")'
+_G.window_snap = {
+  zone = zone,
+  settings = set,
+  snap = function(where)
+    local w = hl.get_active_window()
+    if w and usable(w) and w.monitor then snap(w, where, w.monitor) end
+  end,
+  stats = function()
+    return string.format("ticks=%d asks=%d state=%s", stats.ticks, stats.asks,
+      drag and "drag" or (watch and "watch" or "idle"))
+  end,
+}

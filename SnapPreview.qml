@@ -5,13 +5,14 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// Shows where a dragged window will snap. ~/.config/hypr/snap.lua sends the box
-// as Hyprland "custom" events. They arrive in order and start no program:
-//   snap-preview show <x> <y> <w> <h>   (logical screen pixels)
-//   snap-preview hide
+// Window Snap: the see-through box that shows where a dragged window will snap.
+// lua/window-snap.lua sends the box as Hyprland "custom" events. They arrive in
+// order and start no program:
+//   window-snap show <x> <y> <w> <h> <opacity>   (logical screen pixels; opacity 0-100)
+//   window-snap hide
 // The same two also work by hand, for testing:
-//   omarchy-shell snap-preview show 10 36 753 818
-//   omarchy-shell snap-preview hide
+//   omarchy-shell window-snap show 10 36 753 818 32
+//   omarchy-shell window-snap hide
 Item {
   id: root
 
@@ -24,6 +25,8 @@ Item {
   property real boxY: 0
   property real boxW: 0
   property real boxH: 0
+  // How solid the inside of the box is, 0 to 1 (the preview_opacity setting).
+  property real fill: 0.32
 
   // The numbers come in as text from outside: anything odd counts as 0.
   function number(text) {
@@ -31,7 +34,7 @@ Item {
     return isFinite(n) ? Math.max(-100000, Math.min(100000, n)) : 0
   }
 
-  function show(x, y, w, h) {
+  function show(x, y, w, h, opacity) {
     var width = Math.max(0, number(w))
     var height = Math.max(0, number(h))
     if (width <= 0 || height <= 0) {
@@ -43,6 +46,7 @@ Item {
     boxY = number(y)
     boxW = width
     boxH = height
+    if (opacity !== undefined && opacity !== "") fill = Math.max(0, Math.min(100, number(opacity))) / 100
     shown = true
     failsafe.restart()
   }
@@ -52,7 +56,7 @@ Item {
     failsafe.stop()
   }
 
-  // snap.lua repeats "show" about once a second while the box is up. If it goes
+  // window-snap.lua repeats "show" about once a second while the box is up. If it goes
   // quiet (Hyprland reloaded in the middle of a drag, say), take the box down.
   Timer {
     id: failsafe
@@ -65,17 +69,17 @@ Item {
     function onRawEvent(event) {
       if (!event || String(event.name) !== "custom") return
       var parts = String(event.data).split(" ")
-      if (parts[0] !== "snap-preview") return
-      if (parts[1] === "show" && parts.length >= 6) root.show(parts[2], parts[3], parts[4], parts[5])
+      if (parts[0] !== "window-snap") return
+      if (parts[1] === "show" && parts.length >= 6) root.show(parts[2], parts[3], parts[4], parts[5], parts[6])
       else if (parts[1] === "hide") root.hide()
     }
   }
 
   ShellIpc {
-    target: "snap-preview"
+    target: "window-snap"
 
-    function show(x: string, y: string, w: string, h: string): void {
-      root.show(x, y, w, h)
+    function show(x: string, y: string, w: string, h: string, opacity: string): void {
+      root.show(x, y, w, h, opacity)
     }
 
     function hide(): void {
@@ -97,7 +101,7 @@ Item {
       // get out of the way entirely.
       visible: box.active || box.opacity > 0
 
-      WlrLayershell.namespace: "dhh-snap-preview"
+      WlrLayershell.namespace: "window-snap-preview"
       WlrLayershell.layer: WlrLayer.Top
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
       exclusionMode: ExclusionMode.Ignore
@@ -116,7 +120,7 @@ Item {
         width: root.boxW
         height: root.boxH
         radius: Style.cornerRadius
-        color: Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.32)
+        color: Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, root.fill)
         border.width: 2
         border.color: Qt.rgba(Commons.Color.accent.r, Commons.Color.accent.g, Commons.Color.accent.b, 0.85)
 

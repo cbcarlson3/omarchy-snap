@@ -1,6 +1,7 @@
--- Tests for snap.lua that need no desktop: they run it against a pretend Hyprland.
+-- Tests for lua/window-snap.lua that need no desktop: they run it against a
+-- pretend Hyprland.
 --
---   lua ~/.config/hypr/snap-test.lua        (or: snap-test unit)
+--   lua tests/snap-test.lua        (or: tests/snap-test unit)
 --
 -- The pretend Hyprland below copies what the real one was measured to do
 -- (2026-11-28, Hyprland 0.56.2, with a virtual mouse):
@@ -20,7 +21,7 @@
 -- Hyprland does not load this file: nothing requires it.
 
 local here = (arg and arg[0] or ""):match("^(.*)/[^/]*$") or "."
-local SNAP = os.getenv("SNAP_LUA") or (here .. "/snap.lua")
+local SNAP = os.getenv("SNAP_LUA") or (here .. "/../lua/window-snap.lua")
 
 local passed, failed = 0, 0
 local function check(name, ok, detail)
@@ -43,7 +44,7 @@ os.remove(scratch)
 os.execute("mkdir -p '" .. scratch .. "'")
 local real_getenv = os.getenv
 os.getenv = function(key)
-  if key == "XDG_RUNTIME_DIR" then return scratch end
+  if key == "XDG_RUNTIME_DIR" or key == "XDG_CONFIG_HOME" then return scratch end
   return real_getenv(key)
 end
 
@@ -67,8 +68,15 @@ end
 
 local function new_world(opts)
   opts = opts or {}
-  os.remove(scratch .. "/snap.log")
-  if not opts.keep_sizes then os.remove(scratch .. "/snap-sizes") end
+  os.remove(scratch .. "/window-snap.log")
+  if not opts.keep_sizes then os.remove(scratch .. "/window-snap-sizes") end
+  -- The settings file: only there when a test asks for one.
+  os.remove(scratch .. "/window-snap.conf")
+  if opts.settings then
+    local file = io.open(scratch .. "/window-snap.conf", "w")
+    file:write(opts.settings)
+    file:close()
+  end
 
   local W = {
     now = 0, timers = {}, handlers = {}, windows = {}, sent = {}, warps = 0,
@@ -89,6 +97,7 @@ local function new_world(opts)
     active = nil,        -- focused window
     drag = nil,          -- Hyprland's own drag: { w, bx, by, px, py, lx, ly, resize }
     pending = nil,       -- titlebar pressed, drag starts at the first movement
+    version = opts.version or "0.56.2",
     can_warp = true,     -- false = like cursor.no_warps
     mute_end = false,    -- true = do not announce the end of a drag
     serial = 0,
@@ -117,7 +126,7 @@ local function new_world(opts)
   function W:window(address, x, y, width, height, extra)
     local w = { address = address, at = { x = x, y = y }, size = { x = width, y = height },
                 floating = true, fullscreen = 0, tags = { "omarchy-floating-workspace", "omarchy-mode-opened*" },
-                monitor = self.monitors[1] }
+                monitor = self.monitors[1], workspace = { id = 1 } }
     for key, value in pairs(extra or {}) do w[key] = value end
     self.windows[address] = w
     return w
@@ -245,7 +254,14 @@ local function new_world(opts)
   end
 
   local hl = { dsp = { cursor = {}, window = {} } }
+  function hl.version() return W.version end
   function hl.get_config(key) return W.config[key] end
+  function hl.config(tree, prefix)   -- { general = { snap = { enabled = true } } } sets "general.snap.enabled"
+    for key, value in pairs(tree) do
+      local name = (prefix and (prefix .. ".") or "") .. key
+      if type(value) == "table" then hl.config(value, name) else W.config[name] = value end
+    end
+  end
   function hl.get_window(selector) return W.windows[(selector:gsub("^address:", ""))] end
   function hl.get_active_window() return W.active end
   function hl.get_cursor_pos() return { x = W.cursor.x, y = W.cursor.y } end
@@ -296,13 +312,15 @@ local function new_world(opts)
 
   function W:load()
     _G.hl = self.hl
-    _G.chris_snap, _G.chris_snap_zone, _G.chris_snap_stats = nil, nil, nil
+    _G.window_snap = nil
     dofile(SNAP)
-    self.zone = _G.chris_snap_zone
-    self.stats = _G.chris_snap_stats
+    self.zone = _G.window_snap.zone
+    self.stats = _G.window_snap.stats
+    self.snap = _G.window_snap.snap
+    self.settings = _G.window_snap.settings
   end
 
-  function W:log() return read("snap.log") end
+  function W:log() return read("window-snap.log") end
   function W:last_sent() return self.sent[#self.sent] end
   function W:state() return (self.stats():match("state=(%a+)")) end
 
@@ -380,14 +398,14 @@ do
     local W = new_world()
     local w = W:window("0xaaa", 300, 200, 600, 400)
     W.active = w
-    _G.chris_snap(where)
+    W.snap(where)
     eq("geometry: " .. where, geometry(w), box)
   end
 
   local W = new_world()
   local w = W:window("0xaaa", 300, 200, 600, 400, { tags = { "floating-window*" } })
   W.active = w
-  _G.chris_snap("left")
+  W.snap("left")
   eq("geometry: left, window without a titlebar", geometry(w), "12,38 749x814")
 end
 
@@ -456,12 +474,12 @@ do
   W:glide_to(1600, 430, 500)   -- past the edge: the pointer stops there
   W:run(300)
   check("right edge: pointer pinned at the edge", W.cursor.x > 1535.9 and W.cursor.x < 1536)
-  eq("right edge: box shown", W:last_sent(), "snap-preview show 773 36 753 818")
+  eq("right edge: box shown", W:last_sent(), "window-snap show 773 36 753 818 32")
   eq("right edge: not snapped while held", geometry(w):match(" (.*)"), "600x400")
   W:release()
   W:run(2)                     -- 2 ms after letting go
   eq("right edge: snapped 2 ms after letting go", geometry(w), "775,68 749x784")
-  eq("right edge: box hidden", W:last_sent(), "snap-preview hide")
+  eq("right edge: box hidden", W:last_sent(), "window-snap hide")
   check("right edge: logged", W:log():match("drop %(Hyprland said so%).*%-> right") ~= nil, W:log())
   eq("right edge: idle again", W:state(), "idle")
   W:run(2000)
@@ -552,7 +570,7 @@ do
   W:release()
   W:run(50)
   eq("un-snap: snapped left first", geometry(w), "12,68 749x784")
-  check("un-snap: size remembered in the file", read("snap-sizes"):match("^0xaaa 12 68 749 784 600 400") ~= nil, read("snap-sizes"))
+  check("un-snap: size remembered in the file", read("window-snap-sizes"):match("^0xaaa 12 68 749 784 600 400") ~= nil, read("window-snap-sizes"))
 
   W:pointer_to(12 + 375, 53)   -- halfway along its titlebar
   W:press_titlebar(w)
@@ -568,7 +586,7 @@ do
   check("un-snap: pointer still as far along the titlebar", math.abs((W.cursor.x - w.at.x) / w.size.x - share) < 0.01,
     "was " .. share .. " of the way along, now " .. (W.cursor.x - w.at.x) / w.size.x)
   eq("un-snap: titlebar stays at the same height", w.at.y, height)
-  eq("un-snap: forgotten in the file", read("snap-sizes"), "")
+  eq("un-snap: forgotten in the file", read("window-snap-sizes"), "")
   check("un-snap: logged", W:log():match("%-> un%-snapped") ~= nil, W:log())
 end
 
@@ -610,7 +628,7 @@ do
   W:release()
   W:run(2)
   eq("shaky click on a snapped window: back in its slot", geometry(w), "12,68 749x784")
-  check("shaky click on a snapped window: still remembered", read("snap-sizes") ~= "")
+  check("shaky click on a snapped window: still remembered", read("window-snap-sizes") ~= "")
 end
 
 -- A shaky click right at the left screen edge must not snap.
@@ -668,7 +686,7 @@ do
   W:run(50)
   W:glide_to(768, -20, 400)
   W:run(200)
-  eq("focused window: box shown for full", W:last_sent(), "snap-preview show 10 36 1516 818")
+  eq("focused window: box shown for full", W:last_sent(), "window-snap show 10 36 1516 818 32")
   W:release()
   W:run(2)
   eq("focused window: snapped full", geometry(w), "12,68 1512x784")
@@ -766,7 +784,7 @@ do
   check("closed mid-drag: box was up", W:last_sent():match("show") ~= nil)
   W:close(w)
   W:run(200)
-  eq("closed mid-drag: box hidden", W:last_sent(), "snap-preview hide")
+  eq("closed mid-drag: box hidden", W:last_sent(), "window-snap hide")
   eq("closed mid-drag: no error logged", count(W:log(), "error"), 0)
   W:run(2000)
   eq("closed mid-drag: nothing left running", #W.timers, 0)
@@ -779,9 +797,9 @@ do
   W:glide_to(-50, 430, 400)
   W:release()
   W:run(700)
-  check("closed while snapped: was remembered", read("snap-sizes") ~= "")
+  check("closed while snapped: was remembered", read("window-snap-sizes") ~= "")
   W:close(w)
-  eq("closed while snapped: forgotten", read("snap-sizes"), "")
+  eq("closed while snapped: forgotten", read("window-snap-sizes"), "")
 end
 
 -- Another window takes focus in the middle of a drag: the drag goes on.
@@ -808,19 +826,19 @@ do
   local w = grabbed(W)
   W:glide_to(1600, 430, 400)
   W:run(100)
-  eq("preview: right", W:last_sent(), "snap-preview show 773 36 753 818")
+  eq("preview: right", W:last_sent(), "window-snap show 773 36 753 818 32")
   W:glide_to(1600, 100, 200)
   W:run(100)
-  eq("preview: top-right", W:last_sent(), "snap-preview show 773 36 753 404")
+  eq("preview: top-right", W:last_sent(), "window-snap show 773 36 753 404 32")
   local n = #W.sent
   W:run(2200)                  -- pointer resting in the zone
   check("preview: repeated about once a second while up", #W.sent - n >= 2 and #W.sent - n <= 3, #W.sent - n)
   W:glide_to(1505, 100, 100)   -- 31 px from the edge: within the no-flicker margin
   W:run(100)
-  eq("preview: stays up just outside the edge", W:last_sent(), "snap-preview show 773 36 753 404")
+  eq("preview: stays up just outside the edge", W:last_sent(), "window-snap show 773 36 753 404 32")
   W:glide_to(1300, 300, 200)
   W:run(100)
-  eq("preview: hidden away from the edge", W:last_sent(), "snap-preview hide")
+  eq("preview: hidden away from the edge", W:last_sent(), "window-snap hide")
   W:release()
   W:run(50)
   eq("preview: no extra hide at the drop", count(table.concat(W.sent, "\n"), "hide"), 1)
@@ -900,7 +918,7 @@ end
 -- may be left over from an earlier session. Nothing may be touched.
 do
   local W = new_world()
-  local file = io.open(scratch .. "/snap-sizes", "w")
+  local file = io.open(scratch .. "/window-snap-sizes", "w")
   file:write("0xdead 12 68 749 784 600 400\n")
   file:close()
   local screens = W.monitors
@@ -911,7 +929,7 @@ do
   W.handlers, W.timers = {}, {}
   local ok, err = pcall(function() W:load() end)
   check("login: loads without touching windows", ok, err)
-  eq("login: stale sizes file removed", read("snap-sizes"), "")
+  eq("login: stale sizes file removed", read("window-snap-sizes"), "")
   eq("login: no timer started", #W.timers, 0)
   eq("login: no error logged", count(W:log(), "error"), 0)
   W.monitors = screens
@@ -932,7 +950,7 @@ do
   W:release()
   W:run(2)
   eq("resized by hand: keeps its new size", w.size.x .. "x" .. w.size.y, "900x700")
-  eq("resized by hand: forgotten", read("snap-sizes"), "")
+  eq("resized by hand: forgotten", read("window-snap-sizes"), "")
 end
 
 -- A second screen: the box and the snap land on the screen the pointer is on.
@@ -946,10 +964,366 @@ do
   local w = grabbed(W)
   W:glide_to(1536 + 2560 + 50, 700, 600)   -- to the far right edge of the second screen
   W:run(200)
-  eq("second screen: box on that screen", W:last_sent(), "snap-preview show 2821 36 1265 1394")
+  eq("second screen: box on that screen", W:last_sent(), "window-snap show 2821 36 1265 1394 32")
   W:release()
   W:run(2)
   eq("second screen: snapped to its right half", geometry(w), "2823,68 1261x1360")
+end
+
+------------------------------------------------------------------------------
+-- Thirds on wide screens
+------------------------------------------------------------------------------
+do
+  local W = new_world()
+  local wide = { width = 3440, height = 1440, scale = 1, transform = 0, position = { x = 0, y = 0 }, reserved = {} }
+  local function z(x, y) return W.zone(wide, { x = x, y = y }) end
+  eq("thirds: left edge of a 21:9 screen", z(3, 700), "left-third")
+  eq("thirds: right edge", z(3437, 700), "right-third")
+  eq("thirds: left edge, upper quarter", z(3, 100), "top-left-sixth")
+  eq("thirds: right edge, lower quarter", z(3437, 1400), "bottom-right-sixth")
+  eq("thirds: top edge, middle = full as always", z(1720, 3), "full")
+  eq("thirds: top edge near the left corner", z(500, 3), "top-left-sixth")
+  eq("thirds: bottom edge, middle", z(1720, 1437), "center-third")
+  eq("thirds: bottom edge, just inside the middle third", z(1200, 1437), "center-third")
+  eq("thirds: bottom edge, left of the middle", z(800, 1437), "left-two-thirds")
+  eq("thirds: bottom edge, right of the middle", z(2700, 1437), "right-two-thirds")
+  eq("thirds: bottom edge, near the left corner", z(200, 1437), "bottom-left-sixth")
+  eq("thirds: bottom edge, near the right corner", z(3300, 1437), "bottom-right-sixth")
+  eq("thirds: middle of the screen", z(1720, 700), nil)
+
+  local also_wide = { width = 2560, height = 1080, scale = 1, transform = 0, position = { x = 0, y = 0 }, reserved = {} }
+  eq("thirds: 2560x1080 counts as wide", W.zone(also_wide, { x = 3, y = 500 }), "left-third")
+  local scaled = { width = 5120, height = 1440, scale = 1.5, transform = 0, position = { x = 0, y = 0 }, reserved = {} }
+  eq("thirds: 32:9 with scaling counts as wide", W.zone(scaled, { x = 3410, y = 500 }), "right-third")
+  local plain = { width = 2560, height = 1440, scale = 1, transform = 0, position = { x = 0, y = 0 }, reserved = {} }
+  eq("thirds: a 16:9 screen keeps halves", W.zone(plain, { x = 3, y = 700 }), "left")
+  eq("thirds: a 16:9 screen's bottom middle still does nothing", W.zone(plain, { x = 1280, y = 1437 }), nil)
+  local turned = { width = 3440, height = 1440, scale = 1, transform = 1, position = { x = 0, y = 0 }, reserved = {} }
+  eq("thirds: a wide screen turned on its side keeps halves", W.zone(turned, { x = 3, y = 1700 }), "left")
+
+  W = new_world({ settings = "thirds = off\n" })
+  eq("thirds = off: a wide screen keeps halves", W.zone(wide, { x = 3, y = 700 }), "left")
+  eq("thirds = off: its bottom middle does nothing", W.zone(wide, { x = 1720, y = 1437 }), nil)
+
+  W = new_world({ settings = "thirds = on\n" })
+  local m = W.monitors[1]
+  eq("thirds = on: an ordinary screen gets thirds", W.zone(m, { x = 3, y = 430 }), "left-third")
+  eq("thirds = on: bottom middle", W.zone(m, { x = 768, y = 862 }), "center-third")
+end
+
+-- Where the thirds put a window (1536 x 864 screen, thirds forced on).
+do
+  local want = {
+    ["left-third"] = "12,68 495x784", ["center-third"] = "521,68 495x784", ["right-third"] = "1029,68 495x784",
+    ["left-two-thirds"] = "12,68 1003x784", ["right-two-thirds"] = "521,68 1003x784",
+    ["top-left-sixth"] = "12,68 495x370", ["top-right-sixth"] = "1029,68 495x370",
+    ["bottom-left-sixth"] = "12,482 495x370", ["bottom-right-sixth"] = "1029,482 495x370",
+    ["full"] = "12,68 1512x784",
+  }
+  for where, box in pairs(want) do
+    local W = new_world({ settings = "thirds = on\n" })
+    local w = W:window("0xaaa", 300, 200, 600, 400)
+    W.active = w
+    W.snap(where)
+    eq("thirds geometry: " .. where, geometry(w), box)
+  end
+
+  -- Three windows side by side: the same gap between them as between halves.
+  local W = new_world({ settings = "thirds = on\n" })
+  local a, b, c = W:window("0xa", 0, 0, 300, 300), W:window("0xb", 0, 0, 300, 300), W:window("0xc", 0, 0, 300, 300)
+  W.active = a W.snap("left-third")
+  W.active = b W.snap("center-third")
+  W.active = c W.snap("right-third")
+  local gap1 = (b.at.x - 2) - (a.at.x + a.size.x + 2)
+  local gap2 = (c.at.x - 2) - (b.at.x + b.size.x + 2)
+  check("thirds geometry: gaps between three columns are 9 to 10 px", gap1 >= 9 and gap1 <= 10 and gap2 >= 9 and gap2 <= 10,
+    gap1 .. " and " .. gap2)
+  eq("thirds geometry: the last column ends at the usual right edge", c.at.x + c.size.x + 2, 1526)
+
+  -- By real pointer travel: down to the bottom middle, then let go.
+  W = new_world({ settings = "thirds = on\n" })
+  local w = grabbed(W)
+  W:glide_to(768, 900, 400)
+  W:run(200)
+  eq("thirds drag: box for the centre third", W:last_sent(), "window-snap show 519 36 499 818 32")
+  W:release()
+  W:run(2)
+  eq("thirds drag: snapped to the centre third", geometry(w), "521,68 495x784")
+  check("thirds drag: logged", W:log():match("%-> center%-third") ~= nil, W:log())
+end
+
+------------------------------------------------------------------------------
+-- Fill the space left over
+------------------------------------------------------------------------------
+
+-- A window snapped left and made wider; the next one, snapped right, fills the rest.
+local function left_then(resize_to, settings, extra)
+  local W = new_world({ settings = settings })
+  local a = W:window("0xbbb", 500, 300, 400, 300, extra)
+  W.active = a
+  W.snap(settings and settings:match("thirds = on") and "left-third" or "left")
+  if resize_to then a.size.x = resize_to end   -- its right side dragged by hand
+  return W, a
+end
+
+do
+  local W, a = left_then(900)
+  local w = grabbed(W)
+  W:glide_to(1600, 430, 400)
+  W:run(200)
+  eq("fill: the box shows the space left over", W:last_sent(), "window-snap show 924 36 602 818 32")
+  W:release()
+  W:run(2)
+  eq("fill: snapped into the space left over", geometry(w), "926,68 598x784")
+  eq("fill: the usual gap between the two", (w.at.x - 2) - (a.at.x + a.size.x + 2), 10)
+  eq("fill: the first window is not touched", geometry(a), "12,68 900x784")
+  check("fill: old size still remembered", read("window-snap-sizes"):match("0xaaa 926 68 598 784 600 400") ~= nil,
+    read("window-snap-sizes"))
+
+  -- Take the first one away and snap it left again: it fits beside the second.
+  W:run(700)
+  W:pointer_to(300, 53)
+  W:press_titlebar(a)
+  W:run(50)
+  W:glide_to(700, 400, 300)
+  W:glide_to(-50, 430, 300)
+  W:run(200)
+  W:release()
+  W:run(2)
+  eq("fill: the first one, snapped again, fits beside the second", geometry(a), "12,68 900x784")
+end
+
+do
+  local W = left_then(nil)
+  local w = W:window("0xaaa", 300, 200, 600, 400)
+  W.active = w
+  W.snap("right")
+  eq("fill: neighbour at its usual width = the usual half", geometry(w), "775,68 749x784")
+
+  W = left_then(500)
+  w = W:window("0xaaa", 300, 200, 600, 400)
+  W.active = w
+  W.snap("right")
+  eq("fill: neighbour made narrower = a wider right side", geometry(w), "526,68 998x784")
+
+  W = left_then(900)
+  w = W:window("0xaaa", 300, 200, 600, 400)
+  W.active = w
+  W.snap("top-right")
+  eq("fill: a corner beside a wider neighbour", geometry(w), "926,68 598x370")
+  W.snap("full")
+  eq("fill: filling the screen ignores neighbours", geometry(w), "12,68 1512x784")
+
+  W = left_then(1400)
+  w = W:window("0xaaa", 300, 200, 600, 400)
+  W.active = w
+  W.snap("right")
+  eq("fill: too little left over = the usual half", geometry(w), "775,68 749x784")
+
+  W = left_then(900, nil, { workspace = { id = 2 } })
+  w = W:window("0xaaa", 300, 200, 600, 400)
+  W.active = w
+  W.snap("right")
+  eq("fill: a neighbour on another workspace does not count", geometry(w), "775,68 749x784")
+
+  W = left_then(900, "fill_leftover = off\n")
+  w = W:window("0xaaa", 300, 200, 600, 400)
+  W.active = w
+  W.snap("right")
+  eq("fill_leftover = off: the usual half", geometry(w), "775,68 749x784")
+
+  -- The other way round: the right window was made wider (its left side dragged).
+  W = new_world()
+  local a = W:window("0xbbb", 500, 300, 400, 300)
+  W.active = a
+  W.snap("right")
+  a.at.x, a.size.x = 600, 924
+  w = W:window("0xaaa", 300, 200, 600, 400)
+  W.active = w
+  W.snap("left")
+  eq("fill: left of a wider right-hand window", geometry(w), "12,68 574x784")
+  eq("fill: the usual gap, that way round too", (a.at.x - 2) - (w.at.x + w.size.x + 2), 10)
+
+  -- A neighbour above, not beside: a wide top-left window and a bottom-right snap.
+  W = new_world()
+  a = W:window("0xbbb", 500, 300, 400, 300)
+  W.active = a
+  W.snap("top-left")
+  a.size.x = 900
+  w = W:window("0xaaa", 300, 200, 600, 400)
+  W.active = w
+  W.snap("bottom-right")
+  eq("fill: a neighbour that is above, not beside, does not count", geometry(w), "775,482 749x370")
+
+  -- A window that was never snapped does not count, wherever it sits.
+  W = new_world()
+  W:window("0xbbb", 12, 68, 900, 784)
+  w = W:window("0xaaa", 300, 200, 600, 400)
+  W.active = w
+  W.snap("right")
+  eq("fill: a window that was never snapped does not count", geometry(w), "775,68 749x784")
+
+  -- With thirds: one third taken does not turn the other side into two thirds...
+  W = left_then(nil, "thirds = on\n")
+  w = W:window("0xaaa", 300, 200, 600, 400)
+  W.active = w
+  W.snap("right-third")
+  eq("fill with thirds: beside an untouched third = a third", geometry(w), "1029,68 495x784")
+  -- ...but a third made wider is filled up to.
+  W = left_then(700, "thirds = on\n")
+  w = W:window("0xaaa", 300, 200, 600, 400)
+  W.active = w
+  W.snap("right-third")
+  eq("fill with thirds: beside a widened third = the rest", geometry(w), "726,68 798x784")
+  W.snap("center-third")
+  eq("fill with thirds: the centre third is never stretched", geometry(w), "521,68 495x784")
+end
+
+------------------------------------------------------------------------------
+-- The settings file
+------------------------------------------------------------------------------
+do
+  local W = new_world()
+  local s = W.settings
+  eq("settings: no file = defaults",
+    table.concat({ s.edge, s.corner, s.top_edge, s.thirds, tostring(s.fill_leftover), tostring(s.restore_size),
+                   tostring(s.preview), s.preview_opacity, tostring(s.magnet), s.magnet_distance }, " "),
+    "20 25 full auto true true true 32 false 10")
+  eq("settings: no file = nothing logged", W:log(), "")
+
+  W = new_world({ settings = table.concat({
+    "# my settings",
+    "",
+    "edge = 60          # further out",
+    "  Corner=10",
+    "TOP_EDGE = Off",
+    "thirds = \"on\"",
+    "fill_leftover = no",
+    "restore_size = false",
+    "preview = OFF",
+    "preview_opacity = 55",
+    "magnet = yes",
+    "magnet_distance = 18",
+  }, "\n") .. "\n" })
+  s = W.settings
+  eq("settings: every line read (spaces, capitals, quotes, comments)",
+    table.concat({ s.edge, s.corner, s.top_edge, s.thirds, tostring(s.fill_leftover), tostring(s.restore_size),
+                   tostring(s.preview), s.preview_opacity, tostring(s.magnet), s.magnet_distance }, " "),
+    "60 10 off on false false false 55 true 18")
+  eq("settings: a good file logs nothing", W:log(), "")
+
+  W = new_world({ settings = "edge = banana\ncolour = red\nthis is not a setting\nthirds = maybe\npreview = perhaps\n"
+                             .. "edge = 5000\npreview_opacity = -3\ncorner = 80\n" })
+  s = W.settings
+  eq("settings: five bad lines noted in the log", count(W:log(), "settings:"), 5)
+  eq("settings: bad lines leave the defaults", s.thirds .. " " .. tostring(s.preview), "auto true")
+  eq("settings: numbers are kept within limits", s.edge .. " " .. s.preview_opacity .. " " .. s.corner, "200 0 45")
+  eq("settings: no error logged", count(W:log(), "error"), 0)
+  local w = grabbed(W)
+  W:glide_to(1600, 430, 400)
+  W:release()
+  W:run(2)
+  eq("settings: snapping still works with a bad file", geometry(w), "775,68 749x784")
+end
+
+-- edge, corner, top_edge
+do
+  local W = new_world({ settings = "edge = 60\n" })
+  local m = W.monitors[1]
+  eq("edge = 60: 46 px from the edge counts", W.zone(m, { x = 1490, y = 430 }), "right")
+  eq("edge = 60: 70 px does not", W.zone(m, { x = 1466, y = 430 }), nil)
+
+  W = new_world({ settings = "corner = 0\n" })
+  eq("corner = 0: the whole side edge is the half", W.zone(m, { x = 1535, y = 5 }), "right")
+  eq("corner = 0: the whole top edge fills", W.zone(m, { x = 60, y = 3 }), "full")
+  eq("corner = 0: the bottom edge does nothing", W.zone(m, { x = 60, y = 862 }), nil)
+
+  W = new_world({ settings = "top_edge = off\n" })
+  eq("top_edge = off: the top edge does nothing", W.zone(m, { x = 768, y = 3 }), nil)
+  eq("top_edge = off: the top corners still work", W.zone(m, { x = 100, y = 3 }), "top-left")
+  local w = grabbed(W)
+  W:glide_to(768, -50, 400)
+  W:run(200)
+  eq("top_edge = off: no box at the top", count(table.concat(W.sent, "\n"), "show"), 0)
+  W:release()
+  W:run(2)
+  eq("top_edge = off: left alone", w.size.x .. "x" .. w.size.y, "600x400")
+end
+
+-- preview and preview_opacity
+do
+  local W = new_world({ settings = "preview_opacity = 60\n" })
+  local w = grabbed(W)
+  W:glide_to(1600, 430, 400)
+  W:run(100)
+  eq("preview_opacity = 60: sent with the box", W:last_sent(), "window-snap show 773 36 753 818 60")
+
+  W = new_world({ settings = "preview = off\n" })
+  w = grabbed(W)
+  W:glide_to(1600, 430, 400)
+  W:run(1500)
+  eq("preview = off: nothing sent to the shell", #W.sent, 0)
+  W:glide_to(1505, 430, 100)   -- 31 px from the edge: still inside the no-flicker margin
+  W:run(100)
+  W:release()
+  W:run(2)
+  eq("preview = off: still snaps (and keeps the margin)", geometry(w), "775,68 749x784")
+  eq("preview = off: nothing sent at the drop either", #W.sent, 0)
+end
+
+-- restore_size = off: a window pulled off a snap keeps the snapped size.
+do
+  local W = new_world({ settings = "restore_size = off\n" })
+  local w = grabbed(W)
+  W:glide_to(-50, 430, 400)
+  W:release()
+  W:run(700)
+  W:pointer_to(300, 53)
+  W:press_titlebar(w)
+  W:run(50)
+  W:glide_to(800, 400, 400)
+  W:release()
+  W:run(2)
+  eq("restore_size = off: keeps the snapped size", w.size.x .. "x" .. w.size.y, "749x784")
+  eq("restore_size = off: no longer counts as snapped", read("window-snap-sizes"), "")
+end
+
+-- magnet: Hyprland's own edge snapping, switched on only when asked for.
+do
+  local W = new_world()
+  eq("magnet off: Hyprland's setting is left alone", W.config["general.snap.enabled"], false)
+  W = new_world({ config = { ["general.snap.enabled"] = true, ["general.snap.window_gap"] = 25 } })
+  eq("magnet off: a setting of your own is left alone too", W.config["general.snap.window_gap"], 25)
+
+  W = new_world({ settings = "magnet = on\nmagnet_distance = 16\n" })
+  eq("magnet on: switched on in Hyprland", W.config["general.snap.enabled"], true)
+  eq("magnet on: with the distance asked for",
+    W.config["general.snap.window_gap"] .. " " .. W.config["general.snap.monitor_gap"], "16 16")
+  eq("magnet on: keeps the usual gap", W.config["general.snap.respect_gaps"], true)
+  -- The window sticks at the screen edge while the pointer creeps on: still a drag.
+  local w = W:window("0xaaa", 300, 200, 600, 400)
+  W:pointer_to(400, 185)
+  W:press_titlebar(w)
+  W:run(100)
+  W:glide_to(105, 300, 400)
+  W:glide(-8, 0, 1500)
+  W:run(600)
+  eq("magnet on: a stuck window is still being dragged", W:state(), "drag")
+  eq("magnet on: never ended while held", count(W:log(), "drop"), 0)
+  W:glide_to(-50, 430, 300)
+  W:release()
+  W:run(2)
+  eq("magnet on: the screen edge still snaps to the half", geometry(w), "12,68 749x784")
+end
+
+-- A Hyprland version nobody has tried this on gets one line in the log.
+do
+  local W = new_world()
+  eq("version: the tested one says nothing", count(W:log(), "not been tested"), 0)
+  W = new_world({ version = "0.57.2" })
+  check("version: an untested one is noted", W:log():match("not been tested on Hyprland 0%.57%.2") ~= nil, W:log())
+  W = new_world({ version = "Hyprland 0.56.2 built from branch v0.56.2" })
+  eq("version: found inside a longer line", count(W:log(), "not been tested"), 0)
 end
 
 os.execute("rm -rf '" .. scratch .. "'")
