@@ -12,8 +12,9 @@
 
 ## Now: share it (Chris wants it on the marketplace)
 - [x] 1. Chris tried the new parts by hand on dell3 (2026-12-01): thirds, fill the space, the magnet. "Feels good."
-- [ ] 2. Short recording for the README (Chris records, Claude gives pointers) and a `preview.png` in the repo
-      root for the marketplace card.
+- [x] 2. Recording in the README (`media/demo.webp`, Chris's take of 2026-12-01, trimmed to 18 s) and
+      `preview.png` in the repo root for the marketplace card (a frame from it). The magnet is not in the
+      recording (hard to show on a laptop): the README text covers it.
 - [ ] 3. Make the repo public (Chris said: when the new version is ready).
 - [ ] 4. Submit to the marketplace: an issue on `omacom/omarchy-plugin-marketplace`, format in its
       `SUBMISSION.md`. Category `Desktop`, tags `hyprland, workspaces`. Chris must confirm the checklist and see

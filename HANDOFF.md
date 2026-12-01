@@ -17,8 +17,8 @@ public MIT repo, then post a link and a short recording in Omarchy discussion #1
 commit history; plugin ID as above; go public when the new version is ready.
 **(2026-12-01):** defaults stay as they are: magnet `off`, thirds `auto`.
 
-**Next:** see "Now" in `ROADMAP.md`. Chris records a short clip (Alt + Print Screen), Claude trims it for the
-README and pulls a frame for `preview.png`. Then the repo goes public, then the
+**Next:** see "Now" in `ROADMAP.md`. The recording (`media/demo.webp`) and `preview.png` are in. Chris looks at
+the README page, then the repo goes public (his OK), then the
 marketplace issue (needs his OK and his confirmation of the checklist in the marketplace's `SUBMISSION.md`).
 
 **Gotchas:**

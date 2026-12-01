@@ -8,7 +8,7 @@ snaps there. Drag it away again and it gets its old size back.
 It is small on purpose: one Lua file, one small shell plugin for the box, no keys to learn, no settings window.
 Nothing runs while you are not dragging a window.
 
-<!-- preview: a short recording goes here -->
+![A window dragged to the screen edges and corners: a see-through box shows where it will land, and it snaps there when let go](media/demo.webp)
 
 ## What it does
 
