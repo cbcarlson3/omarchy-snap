@@ -1126,6 +1126,19 @@ do
   W.snap("right")
   eq("fill: a neighbour on another workspace does not count", geometry(w), "775,68 749x784")
 
+  -- A window filling the screen (say a maximised terminal underneath) touches
+  -- both sides, so it is not a neighbour "at the other side".
+  W = left_then(900)
+  local full = W:window("0xccc", 200, 200, 500, 300)
+  W.active = full
+  W.snap("full")
+  w = W:window("0xaaa", 300, 200, 600, 400)
+  W.active = w
+  W.snap("right")
+  eq("fill: a window filling the screen does not hide the real neighbour", geometry(w), "926,68 598x784")
+  W.snap("left")
+  eq("fill: nothing at the right but a full-screen window = the usual half", geometry(w), "12,68 749x784")
+
   W = left_then(900, "fill_leftover = off\n")
   w = W:window("0xaaa", 300, 200, 600, 400)
   W.active = w

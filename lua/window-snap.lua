@@ -341,8 +341,13 @@ local function fill(r, m, w)
       local x0, x1 = n.at.x - border, n.at.x + n.size.x + border
       local y0, y1 = n.at.y - border - titlebar(n), n.at.y + n.size.y + border
       if y0 < r[2] + r[4] - 1 and y1 > r[2] + 1 then  -- beside the box, not above or below it
-        if at_right and math.abs(x0 - ax) <= 3 then taken = math.max(taken, x1 - ax) end
-        if at_left and math.abs(x1 - (ax + aw)) <= 3 then taken = math.max(taken, ax + aw - x0) end
+        local on_left, on_right = math.abs(x0 - ax) <= 3, math.abs(x1 - (ax + aw)) <= 3
+        -- One that touches both sides fills the screen: it is not "at the other
+        -- side", and counting it would hide the real neighbour in front of it.
+        if on_left ~= on_right then
+          if at_right and on_left then taken = math.max(taken, x1 - ax) end
+          if at_left and on_right then taken = math.max(taken, ax + aw - x0) end
+        end
       end
     end
   end

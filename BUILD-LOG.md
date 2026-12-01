@@ -88,3 +88,20 @@
   - A "wrong" number in a test is worth chasing. The 12 px looked like a product bug and was the test's own doing,
     but I only knew that after measuring the grip 25 times a second.
   - One zone check costs about 3 millionths of a second, so the new rules add nothing you could measure.
+
+## 2026-12-01: a full-screen window hid the real neighbour
+- **Why:** the full real-drag run with the magnet off was still owed from the day before.
+- **Broke:** "fill the space left over" failed: the second window took the usual half and overlapped the widened one.
+- **Cause:** a terminal snapped to fill the screen was on the same workspace. The code looks for a snapped
+  window "at the other side". A full-screen window touches both sides, so it counted, looked like it took the
+  whole screen, and the code gave up on filling. Earlier runs had no full-screen window in the way.
+- **Fix:** a snapped window that touches both sides is not a neighbour. Two new unit checks (238 in all).
+- **Tests:** real drags, with the full-screen terminal left in place: magnet off 22 passed and the magnet test
+  skipped; magnet on 23 of 23.
+- **Also tripped over:** `tests/snap-test` with no word after it runs everything, real drags included. And the
+  real-drag tests expect the default `thirds`: with `thirds = on` in the settings file 12 of them fail.
+- **Learned:**
+  - A messy real desktop finds what a tidy test workspace cannot. The bug only showed because a real window
+    was sitting where the tests never put one.
+  - Write the failing check first. It failed for the reason I expected, so I knew the fix fixed that and not
+    something next to it.
