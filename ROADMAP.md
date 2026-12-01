@@ -21,7 +21,23 @@
       (category Desktop, tags hyprland, workspaces). Chris confirmed the five checklist lines and the text.
 - [ ] 4b. Watch that issue: the bot's checks, then a maintainer's review. Fix what they ask for in this repo,
       then edit the issue to run the checks again (never open a second one).
-- [ ] 5. Comment with the link and recording in Omarchy discussion #18145. Chris posts or approves the words.
+- [ ] 5. After it is listed: post the comment below in Omarchy discussion #18145
+      (`omacom/omarchy`), with the marketplace link added under the repo link. Chris approved these words on
+      2026-12-01 and wants to wait for the listing. The clip `~/Videos/window-snap-demo.mp4` (dell3) can only be
+      attached by dragging it into the comment box in a browser.
+
+> I wanted the same thing on my laptop, so I built it as a plugin: **Edge Snap**. Drag a floating window to a
+> screen edge or corner, a see-through box shows where it will land, and it snaps there. Drag it away and it gets
+> its old size back. It also does thirds on wide screens, fills the space beside a window you've resized, and has
+> an optional magnet so windows stick to each other.
+>
+> It's one Lua file plus a small shell plugin for the box, and nothing runs unless you're dragging a window.
+> Install is `omarchy plugin add` plus one line in `hyprland.lua`.
+>
+> Repo: https://github.com/cbcarlson3/omarchy-snap
+>
+> Tested on Omarchy 4.5 / Hyprland 0.56.2. Feedback welcome, especially from anyone with an ultrawide or a second
+> monitor, since I can only test on a laptop.
 
 ## Decided by Chris (2026-12-01)
 - Defaults stay as they are: magnet `off`, thirds `auto` (wide screens only). He turns them on for himself.
