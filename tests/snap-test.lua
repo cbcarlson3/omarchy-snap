@@ -1,4 +1,4 @@
--- Tests for lua/window-snap.lua that need no desktop: they run it against a
+-- Tests for lua/edge-snap.lua that need no desktop: they run it against a
 -- pretend Hyprland.
 --
 --   lua tests/snap-test.lua        (or: tests/snap-test unit)
@@ -21,7 +21,7 @@
 -- Hyprland does not load this file: nothing requires it.
 
 local here = (arg and arg[0] or ""):match("^(.*)/[^/]*$") or "."
-local SNAP = os.getenv("SNAP_LUA") or (here .. "/../lua/window-snap.lua")
+local SNAP = os.getenv("SNAP_LUA") or (here .. "/../lua/edge-snap.lua")
 
 local passed, failed = 0, 0
 local function check(name, ok, detail)
@@ -68,12 +68,12 @@ end
 
 local function new_world(opts)
   opts = opts or {}
-  os.remove(scratch .. "/window-snap.log")
-  if not opts.keep_sizes then os.remove(scratch .. "/window-snap-sizes") end
+  os.remove(scratch .. "/edge-snap.log")
+  if not opts.keep_sizes then os.remove(scratch .. "/edge-snap-sizes") end
   -- The settings file: only there when a test asks for one.
-  os.remove(scratch .. "/window-snap.conf")
+  os.remove(scratch .. "/edge-snap.conf")
   if opts.settings then
-    local file = io.open(scratch .. "/window-snap.conf", "w")
+    local file = io.open(scratch .. "/edge-snap.conf", "w")
     file:write(opts.settings)
     file:close()
   end
@@ -312,15 +312,15 @@ local function new_world(opts)
 
   function W:load()
     _G.hl = self.hl
-    _G.window_snap = nil
+    _G.edge_snap = nil
     dofile(SNAP)
-    self.zone = _G.window_snap.zone
-    self.stats = _G.window_snap.stats
-    self.snap = _G.window_snap.snap
-    self.settings = _G.window_snap.settings
+    self.zone = _G.edge_snap.zone
+    self.stats = _G.edge_snap.stats
+    self.snap = _G.edge_snap.snap
+    self.settings = _G.edge_snap.settings
   end
 
-  function W:log() return read("window-snap.log") end
+  function W:log() return read("edge-snap.log") end
   function W:last_sent() return self.sent[#self.sent] end
   function W:state() return (self.stats():match("state=(%a+)")) end
 
@@ -474,12 +474,12 @@ do
   W:glide_to(1600, 430, 500)   -- past the edge: the pointer stops there
   W:run(300)
   check("right edge: pointer pinned at the edge", W.cursor.x > 1535.9 and W.cursor.x < 1536)
-  eq("right edge: box shown", W:last_sent(), "window-snap show 773 36 753 818 32")
+  eq("right edge: box shown", W:last_sent(), "edge-snap show 773 36 753 818 32")
   eq("right edge: not snapped while held", geometry(w):match(" (.*)"), "600x400")
   W:release()
   W:run(2)                     -- 2 ms after letting go
   eq("right edge: snapped 2 ms after letting go", geometry(w), "775,68 749x784")
-  eq("right edge: box hidden", W:last_sent(), "window-snap hide")
+  eq("right edge: box hidden", W:last_sent(), "edge-snap hide")
   check("right edge: logged", W:log():match("drop %(Hyprland said so%).*%-> right") ~= nil, W:log())
   eq("right edge: idle again", W:state(), "idle")
   W:run(2000)
@@ -570,7 +570,7 @@ do
   W:release()
   W:run(50)
   eq("un-snap: snapped left first", geometry(w), "12,68 749x784")
-  check("un-snap: size remembered in the file", read("window-snap-sizes"):match("^0xaaa 12 68 749 784 600 400") ~= nil, read("window-snap-sizes"))
+  check("un-snap: size remembered in the file", read("edge-snap-sizes"):match("^0xaaa 12 68 749 784 600 400") ~= nil, read("edge-snap-sizes"))
 
   W:pointer_to(12 + 375, 53)   -- halfway along its titlebar
   W:press_titlebar(w)
@@ -586,7 +586,7 @@ do
   check("un-snap: pointer still as far along the titlebar", math.abs((W.cursor.x - w.at.x) / w.size.x - share) < 0.01,
     "was " .. share .. " of the way along, now " .. (W.cursor.x - w.at.x) / w.size.x)
   eq("un-snap: titlebar stays at the same height", w.at.y, height)
-  eq("un-snap: forgotten in the file", read("window-snap-sizes"), "")
+  eq("un-snap: forgotten in the file", read("edge-snap-sizes"), "")
   check("un-snap: logged", W:log():match("%-> un%-snapped") ~= nil, W:log())
 end
 
@@ -628,7 +628,7 @@ do
   W:release()
   W:run(2)
   eq("shaky click on a snapped window: back in its slot", geometry(w), "12,68 749x784")
-  check("shaky click on a snapped window: still remembered", read("window-snap-sizes") ~= "")
+  check("shaky click on a snapped window: still remembered", read("edge-snap-sizes") ~= "")
 end
 
 -- A shaky click right at the left screen edge must not snap.
@@ -686,7 +686,7 @@ do
   W:run(50)
   W:glide_to(768, -20, 400)
   W:run(200)
-  eq("focused window: box shown for full", W:last_sent(), "window-snap show 10 36 1516 818 32")
+  eq("focused window: box shown for full", W:last_sent(), "edge-snap show 10 36 1516 818 32")
   W:release()
   W:run(2)
   eq("focused window: snapped full", geometry(w), "12,68 1512x784")
@@ -784,7 +784,7 @@ do
   check("closed mid-drag: box was up", W:last_sent():match("show") ~= nil)
   W:close(w)
   W:run(200)
-  eq("closed mid-drag: box hidden", W:last_sent(), "window-snap hide")
+  eq("closed mid-drag: box hidden", W:last_sent(), "edge-snap hide")
   eq("closed mid-drag: no error logged", count(W:log(), "error"), 0)
   W:run(2000)
   eq("closed mid-drag: nothing left running", #W.timers, 0)
@@ -797,9 +797,9 @@ do
   W:glide_to(-50, 430, 400)
   W:release()
   W:run(700)
-  check("closed while snapped: was remembered", read("window-snap-sizes") ~= "")
+  check("closed while snapped: was remembered", read("edge-snap-sizes") ~= "")
   W:close(w)
-  eq("closed while snapped: forgotten", read("window-snap-sizes"), "")
+  eq("closed while snapped: forgotten", read("edge-snap-sizes"), "")
 end
 
 -- Another window takes focus in the middle of a drag: the drag goes on.
@@ -826,19 +826,19 @@ do
   local w = grabbed(W)
   W:glide_to(1600, 430, 400)
   W:run(100)
-  eq("preview: right", W:last_sent(), "window-snap show 773 36 753 818 32")
+  eq("preview: right", W:last_sent(), "edge-snap show 773 36 753 818 32")
   W:glide_to(1600, 100, 200)
   W:run(100)
-  eq("preview: top-right", W:last_sent(), "window-snap show 773 36 753 404 32")
+  eq("preview: top-right", W:last_sent(), "edge-snap show 773 36 753 404 32")
   local n = #W.sent
   W:run(2200)                  -- pointer resting in the zone
   check("preview: repeated about once a second while up", #W.sent - n >= 2 and #W.sent - n <= 3, #W.sent - n)
   W:glide_to(1505, 100, 100)   -- 31 px from the edge: within the no-flicker margin
   W:run(100)
-  eq("preview: stays up just outside the edge", W:last_sent(), "window-snap show 773 36 753 404 32")
+  eq("preview: stays up just outside the edge", W:last_sent(), "edge-snap show 773 36 753 404 32")
   W:glide_to(1300, 300, 200)
   W:run(100)
-  eq("preview: hidden away from the edge", W:last_sent(), "window-snap hide")
+  eq("preview: hidden away from the edge", W:last_sent(), "edge-snap hide")
   W:release()
   W:run(50)
   eq("preview: no extra hide at the drop", count(table.concat(W.sent, "\n"), "hide"), 1)
@@ -918,7 +918,7 @@ end
 -- may be left over from an earlier session. Nothing may be touched.
 do
   local W = new_world()
-  local file = io.open(scratch .. "/window-snap-sizes", "w")
+  local file = io.open(scratch .. "/edge-snap-sizes", "w")
   file:write("0xdead 12 68 749 784 600 400\n")
   file:close()
   local screens = W.monitors
@@ -929,7 +929,7 @@ do
   W.handlers, W.timers = {}, {}
   local ok, err = pcall(function() W:load() end)
   check("login: loads without touching windows", ok, err)
-  eq("login: stale sizes file removed", read("window-snap-sizes"), "")
+  eq("login: stale sizes file removed", read("edge-snap-sizes"), "")
   eq("login: no timer started", #W.timers, 0)
   eq("login: no error logged", count(W:log(), "error"), 0)
   W.monitors = screens
@@ -950,7 +950,7 @@ do
   W:release()
   W:run(2)
   eq("resized by hand: keeps its new size", w.size.x .. "x" .. w.size.y, "900x700")
-  eq("resized by hand: forgotten", read("window-snap-sizes"), "")
+  eq("resized by hand: forgotten", read("edge-snap-sizes"), "")
 end
 
 -- A second screen: the box and the snap land on the screen the pointer is on.
@@ -964,7 +964,7 @@ do
   local w = grabbed(W)
   W:glide_to(1536 + 2560 + 50, 700, 600)   -- to the far right edge of the second screen
   W:run(200)
-  eq("second screen: box on that screen", W:last_sent(), "window-snap show 2821 36 1265 1394 32")
+  eq("second screen: box on that screen", W:last_sent(), "edge-snap show 2821 36 1265 1394 32")
   W:release()
   W:run(2)
   eq("second screen: snapped to its right half", geometry(w), "2823,68 1261x1360")
@@ -1045,7 +1045,7 @@ do
   local w = grabbed(W)
   W:glide_to(768, 900, 400)
   W:run(200)
-  eq("thirds drag: box for the centre third", W:last_sent(), "window-snap show 519 36 499 818 32")
+  eq("thirds drag: box for the centre third", W:last_sent(), "edge-snap show 519 36 499 818 32")
   W:release()
   W:run(2)
   eq("thirds drag: snapped to the centre third", geometry(w), "521,68 495x784")
@@ -1071,14 +1071,14 @@ do
   local w = grabbed(W)
   W:glide_to(1600, 430, 400)
   W:run(200)
-  eq("fill: the box shows the space left over", W:last_sent(), "window-snap show 924 36 602 818 32")
+  eq("fill: the box shows the space left over", W:last_sent(), "edge-snap show 924 36 602 818 32")
   W:release()
   W:run(2)
   eq("fill: snapped into the space left over", geometry(w), "926,68 598x784")
   eq("fill: the usual gap between the two", (w.at.x - 2) - (a.at.x + a.size.x + 2), 10)
   eq("fill: the first window is not touched", geometry(a), "12,68 900x784")
-  check("fill: old size still remembered", read("window-snap-sizes"):match("0xaaa 926 68 598 784 600 400") ~= nil,
-    read("window-snap-sizes"))
+  check("fill: old size still remembered", read("edge-snap-sizes"):match("0xaaa 926 68 598 784 600 400") ~= nil,
+    read("edge-snap-sizes"))
 
   -- Take the first one away and snap it left again: it fits beside the second.
   W:run(700)
@@ -1281,7 +1281,7 @@ do
   local w = grabbed(W)
   W:glide_to(1600, 430, 400)
   W:run(100)
-  eq("preview_opacity = 60: sent with the box", W:last_sent(), "window-snap show 773 36 753 818 60")
+  eq("preview_opacity = 60: sent with the box", W:last_sent(), "edge-snap show 773 36 753 818 60")
 
   W = new_world({ settings = "preview = off\n" })
   w = grabbed(W)
@@ -1310,7 +1310,7 @@ do
   W:release()
   W:run(2)
   eq("restore_size = off: keeps the snapped size", w.size.x .. "x" .. w.size.y, "749x784")
-  eq("restore_size = off: no longer counts as snapped", read("window-snap-sizes"), "")
+  eq("restore_size = off: no longer counts as snapped", read("edge-snap-sizes"), "")
 end
 
 -- magnet: Hyprland's own edge snapping, switched on only when asked for.
@@ -1369,7 +1369,7 @@ do
   W.active = w
   W.snap("left")
   os.getenv = faked
-  local file = io.open(cache .. "/window-snap-sizes", "r")
+  local file = io.open(cache .. "/edge-snap-sizes", "r")
   check("no XDG_RUNTIME_DIR: sizes go to the cache folder", file ~= nil, "no file in " .. cache)
   if file then file:close() end
   check("no XDG_RUNTIME_DIR: the cache folder was asked for", asked.XDG_CACHE_HOME == true, "not asked")

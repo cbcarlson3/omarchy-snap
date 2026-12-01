@@ -1,4 +1,4 @@
--- Window Snap: Windows-style snapping for floating windows on Omarchy.
+-- Edge Snap: Windows-style snapping for floating windows on Omarchy.
 -- https://github.com/cbcarlson3/omarchy-snap (MIT licence)
 --
 -- Drag a floating window by its titlebar, or with SUPER + left drag. While you
@@ -20,7 +20,7 @@
 -- With `magnet = on`, a window dragged close to another one sticks to its side.
 --
 -- Settings: copy settings.example.conf (next to this folder) to
--- ~/.config/window-snap.conf, change what you like, then run `hyprctl reload`.
+-- ~/.config/edge-snap.conf, change what you like, then run `hyprctl reload`.
 --
 -- How it knows about a drag (Hyprland has no drag events, and the titlebar
 -- plugin hides the mouse button from key binds):
@@ -33,11 +33,11 @@
 -- Nothing runs while no window is being dragged: no timer, no helper program.
 --
 -- The preview box is drawn by SnapPreview.qml, the shell half of this plugin.
--- Each drag is logged to $XDG_RUNTIME_DIR/window-snap.log (cleared on reboot).
+-- Each drag is logged to $XDG_RUNTIME_DIR/edge-snap.log (cleared on reboot).
 -- Tests: tests/snap-test.
 
 -- What you can change, with the defaults. Do not edit them here (an update
--- would undo it): put the ones you want different in ~/.config/window-snap.conf.
+-- would undo it): put the ones you want different in ~/.config/edge-snap.conf.
 local set = {
   edge = 20,             -- how close (px) the pointer must get to a screen edge
   corner = 25,           -- how much of each edge counts as a corner, in percent (0 = no corners)
@@ -72,9 +72,9 @@ local TITLEBAR_TAG = "omarchy-floating-workspace"  -- windows Omarchy gives a ti
 -- link there under these names. Without XDG_RUNTIME_DIR, use your own cache folder.
 local RUN = os.getenv("XDG_RUNTIME_DIR")
   or os.getenv("XDG_CACHE_HOME") or ((os.getenv("HOME") or "") .. "/.cache")
-local LOG = RUN .. "/window-snap.log"
-local SIZES = RUN .. "/window-snap-sizes"  -- remembered sizes, kept in a file so a config reload does not forget them
-local SETTINGS = (os.getenv("XDG_CONFIG_HOME") or ((os.getenv("HOME") or "") .. "/.config")) .. "/window-snap.conf"
+local LOG = RUN .. "/edge-snap.log"
+local SIZES = RUN .. "/edge-snap-sizes"  -- remembered sizes, kept in a file so a config reload does not forget them
+local SETTINGS = (os.getenv("XDG_CONFIG_HOME") or ((os.getenv("HOME") or "") .. "/.config")) .. "/edge-snap.conf"
 
 local snapped = {}  -- window address -> { x, y, w, h = where it was snapped to, ow, oh = its size before }
 local drag = nil    -- the drag being followed, or nil (fields are set in begin())
@@ -94,7 +94,7 @@ local function log(line)
   end
 end
 
--- Read ~/.config/window-snap.conf: lines of `name = value`, `#` starts a
+-- Read ~/.config/edge-snap.conf: lines of `name = value`, `#` starts a
 -- comment. No file means the defaults. A line that makes no sense is skipped
 -- and noted in the log; it never stops the snapping from working.
 local function load_settings()
@@ -405,7 +405,7 @@ local function preview(r)
     if not message or box_age < KEEPALIVE_TICKS then return end
   end
   box, box_age = message, 0
-  hl.dispatch(hl.dsp.event("window-snap " .. (message or "hide")))
+  hl.dispatch(hl.dsp.event("edge-snap " .. (message or "hide")))
 end
 
 -- The magnet is Hyprland's own edge snapping, which is off unless asked for:
@@ -693,7 +693,7 @@ hl.on("window.close", function(w)
 end)
 
 -- The box draws itself in and out, so Hyprland should not add its own fade.
-hl.layer_rule({ match = { namespace = "^window-snap-preview$" }, no_anim = true, animation = "none" })
+hl.layer_rule({ match = { namespace = "^edge-snap-preview$" }, no_anim = true, animation = "none" })
 
 -- Start-up. This file runs from scratch at login, and again after every config
 -- reload. At login Hyprland is still starting (no screens yet) and there is
@@ -720,13 +720,13 @@ pcall(function()
   local version = type(hl.version) == "function" and hl.version() or hl.version
   version = tostring(version or ""):match("%d+%.%d+%.%d+")
   if version and not TESTED[version] then
-    log("note: Window Snap has not been tested on Hyprland " .. version .. " (tested on 0.56.2)")
+    log("note: Edge Snap has not been tested on Hyprland " .. version .. " (tested on 0.56.2)")
   end
 end)
 
 -- For trying things by hand and for the tests (tests/snap-test):
---   hyprctl eval 'window_snap.snap("right")'
-_G.window_snap = {
+--   hyprctl eval 'edge_snap.snap("right")'
+_G.edge_snap = {
   zone = zone,
   settings = set,
   snap = function(where)

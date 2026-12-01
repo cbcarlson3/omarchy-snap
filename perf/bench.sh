@@ -17,7 +17,7 @@ b "m.position.x, m.width, m.scale, m.transform" "local m=hl.get_monitor_at_curso
 b "m.reserved"                    "local m=hl.get_monitor_at_cursor()" "local a=m.reserved" 50000
 b "pcall(hl.get_config gaps_out)" ""  "local ok,v=pcall(hl.get_config,'general.gaps_out')" 50000
 b "pcall(hl.get_config gaps_in)"  ""  "local ok,v=pcall(hl.get_config,'general.gaps_in')" 50000
-b "window_snap.zone(m,c,false)"    "local m=hl.get_monitor_at_cursor() local c=hl.get_cursor_pos()" "local z=window_snap.zone(m,c,false)" 50000
+b "edge_snap.zone(m,c,false)"    "local m=hl.get_monitor_at_cursor() local c=hl.get_cursor_pos()" "local z=edge_snap.zone(m,c,false)" 50000
 b "hl.get_windows()"              ""  "local w=hl.get_windows()" 5000
 b "hl.get_active_window()"        ""  "local w=hl.get_active_window()" 50000
 b "log line (open/append/close on tmpfs)" "local P=os.getenv('XDG_RUNTIME_DIR')..'/perf-bench.log'" "local f=io.open(P,'a') f:write(os.date('%H:%M:%S '),'drag started','\n') f:close()" 5000

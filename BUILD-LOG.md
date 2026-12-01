@@ -111,3 +111,17 @@
   see past the full-screen window. **Fix:** a neighbour at any usual width (half, third, two thirds) is never
   "stretched by hand", whatever `thirds` says now. One new unit check (239). Real drags 23 of 23, magnet on.
 - **Learned:** fixing one bug can uncover the next one it was hiding. Try the thing by hand again after a fix.
+
+## 2026-12-01: public, and renamed to Edge Snap
+- **Done:** recording and card picture added, repo made public, `main` brought up to date.
+- **Found before submitting:** a plugin called "Window Snap" is already on the marketplace (it snaps a window's
+  size while you resize it). Two cards with one name would confuse people, and the marketplace ID is permanent
+  once listed, so the rename had to come first. Chris picked **Edge Snap**.
+- **Renamed:** ID `io.github.cbcarlson3.edge-snap`, `lua/edge-snap.lua`, settings file `~/.config/edge-snap.conf`,
+  log `edge-snap.log`. Older entries in this log keep the old name: that is what it was called then.
+- **Also found by reading a turned-down submission:** a reviewer rejected a similar plugin over how it wrote its
+  state files. Ours wrote to `/tmp` if `XDG_RUNTIME_DIR` was missing. It now uses the user's own cache folder.
+- **Learned:**
+  - Look at what is already on the shelf before you print the label. Five minutes of searching the marketplace
+    saved a rename after listing, which the permanent ID would have made impossible.
+  - Other people's rejections are free review notes.

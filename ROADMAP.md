@@ -5,7 +5,7 @@
 - [x] Held-still nudge: left as it is (Chris, 2026-11-28)
 - [x] Add-ons picked by Chris (2026-11-30): thirds on wide screens, fill the space left over, a settings file
       (with preview opacity), and the magnet (windows stick to each other)
-- [x] New name and ID: "Window Snap", `io.github.cbcarlson3.window-snap`
+- [x] New name and ID: "Edge Snap", `io.github.cbcarlson3.edge-snap`
 - [x] Repo laid out as the plugin itself; install is `omarchy plugin add` plus one line in `hyprland.lua`
 - [x] README with install and remove steps, MIT licence, settings example
 - [x] Note in the log when Hyprland is a version that was not tested
@@ -15,7 +15,8 @@
 - [x] 2. Recording in the README (`media/demo.webp`, Chris's take of 2026-12-01, trimmed to 18 s) and
       `preview.png` in the repo root for the marketplace card (a frame from it). The magnet is not in the
       recording (hard to show on a laptop): the README text covers it.
-- [ ] 3. Make the repo public (Chris said: when the new version is ready).
+- [x] 3. Repo is public (2026-12-01), `main` up to date.
+- [x] 3b. Renamed to Edge Snap (2026-12-01): "Window Snap" was already a listed plugin by someone else.
 - [ ] 4. Submit to the marketplace: an issue on `omacom/omarchy-plugin-marketplace`, format in its
       `SUBMISSION.md`. Category `Desktop`, tags `hyprland, workspaces`. Chris must confirm the checklist and see
       the exact text first.

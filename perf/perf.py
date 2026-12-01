@@ -100,12 +100,12 @@ class Events(threading.Thread):
             *lines, buf = buf.split(b"\n")
             for line in lines:
                 self.total += 1
-                if line.startswith(b"custom>>window-snap"):
+                if line.startswith(b"custom>>edge-snap"):
                     self.custom += 1
 
 
 def snap_loaded():
-    return "ticks=" in st.lua_value("window_snap and window_snap.stats()")
+    return "ticks=" in st.lua_value("edge_snap and edge_snap.stats()")
 
 
 def snap_stats():

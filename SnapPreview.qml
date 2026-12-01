@@ -5,14 +5,14 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// Window Snap: the see-through box that shows where a dragged window will snap.
-// lua/window-snap.lua sends the box as Hyprland "custom" events. They arrive in
+// Edge Snap: the see-through box that shows where a dragged window will snap.
+// lua/edge-snap.lua sends the box as Hyprland "custom" events. They arrive in
 // order and start no program:
-//   window-snap show <x> <y> <w> <h> <opacity>   (logical screen pixels; opacity 0-100)
-//   window-snap hide
+//   edge-snap show <x> <y> <w> <h> <opacity>   (logical screen pixels; opacity 0-100)
+//   edge-snap hide
 // The same two also work by hand, for testing:
-//   omarchy-shell window-snap show 10 36 753 818 32
-//   omarchy-shell window-snap hide
+//   omarchy-shell edge-snap show 10 36 753 818 32
+//   omarchy-shell edge-snap hide
 Item {
   id: root
 
@@ -56,7 +56,7 @@ Item {
     failsafe.stop()
   }
 
-  // window-snap.lua repeats "show" about once a second while the box is up. If it goes
+  // edge-snap.lua repeats "show" about once a second while the box is up. If it goes
   // quiet (Hyprland reloaded in the middle of a drag, say), take the box down.
   Timer {
     id: failsafe
@@ -69,14 +69,14 @@ Item {
     function onRawEvent(event) {
       if (!event || String(event.name) !== "custom") return
       var parts = String(event.data).split(" ")
-      if (parts[0] !== "window-snap") return
+      if (parts[0] !== "edge-snap") return
       if (parts[1] === "show" && parts.length >= 6) root.show(parts[2], parts[3], parts[4], parts[5], parts[6])
       else if (parts[1] === "hide") root.hide()
     }
   }
 
   ShellIpc {
-    target: "window-snap"
+    target: "edge-snap"
 
     function show(x: string, y: string, w: string, h: string, opacity: string): void {
       root.show(x, y, w, h, opacity)
@@ -101,7 +101,7 @@ Item {
       // get out of the way entirely.
       visible: box.active || box.opacity > 0
 
-      WlrLayershell.namespace: "window-snap-preview"
+      WlrLayershell.namespace: "edge-snap-preview"
       WlrLayershell.layer: WlrLayer.Top
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
       exclusionMode: ExclusionMode.Ignore

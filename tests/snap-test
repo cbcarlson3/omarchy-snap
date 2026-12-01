@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for Window Snap (lua/window-snap.lua).
+"""Tests for Edge Snap (lua/edge-snap.lua).
 
   snap-test            run both kinds
   snap-test unit       the pretend-Hyprland tests (snap-test.lua, next to this file):
@@ -29,11 +29,11 @@ import time
 RUN = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 SIG = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
 HYPR_SOCK = f"{RUN}/hypr/{SIG}/.socket.sock"
-SNAP_LOG = f"{RUN}/window-snap.log"
+SNAP_LOG = f"{RUN}/edge-snap.log"
 UNIT_TESTS = os.path.join(os.path.dirname(os.path.realpath(__file__)), "snap-test.lua")
 TEST_CLASS = "snaptest"          # the throwaway window's class
 HELPER_CLASS = "snaptest2"       # a second throwaway window, for the tests that need a neighbour
-PREVIEW_LAYER = "window-snap-preview"
+PREVIEW_LAYER = "edge-snap-preview"
 TITLEBAR_TAG = "omarchy-floating-workspace"
 BTN_LEFT = 0x110
 SNAP_WITHIN_MS = 120             # a snap must land this soon after the button is let go
@@ -103,9 +103,9 @@ def preview_up():
 
 
 def stats():
-    """window-snap.lua's own counters, e.g. {'ticks': 12, 'asks': 3, 'state': 'idle'}."""
+    """edge-snap.lua's own counters, e.g. {'ticks': 12, 'asks': 3, 'state': 'idle'}."""
     out = {}
-    for part in lua_value("window_snap.stats()").split():
+    for part in lua_value("edge_snap.stats()").split():
         key, _, value = part.partition("=")
         out[key] = int(value) if value.isdigit() else value
     return out
@@ -368,7 +368,7 @@ class Live:
         # Hyprland resizes a window around its middle and rounds each side on its
         # own, so a window that crosses the screen's zero line while it grows comes
         # out 1 px too wide. So: first put its middle where it will end up (as
-        # window-snap.lua does), then resize, then set the exact place.
+        # edge-snap.lua does), then resize, then set the exact place.
         now = client(address or self.window)["size"]
 
         def move(to_x, to_y):
@@ -482,7 +482,7 @@ class Live:
 
         self.expect(held_log.count("drag started") == 1, f"expected one 'drag started' while held, log:\n{held_log}")
         self.expect("drop" not in held_log, f"the drag was ended while the button was still down:\n{held_log}")
-        self.expect(state == "drag", f"window-snap.lua was not following the drag (state {state})")
+        self.expect(state == "drag", f"edge-snap.lua was not following the drag (state {state})")
         sizes = {(r["ww"], r["wh"]) for r in rows}
         self.expect(sizes == {(600, 400)}, f"the window changed size during the drag: {sorted(sizes)}")
         grips = [(r["cx"] - r["wx"], r["cy"] - r["wy"]) for r in rows[3:]]
@@ -636,7 +636,7 @@ class Live:
         self.mouse.glide(30, 20, 0.3)
         time.sleep(0.2)
         before = self.geometry()
-        time.sleep(3.0)                      # longer than window-snap.lua looks for a drag to start
+        time.sleep(3.0)                      # longer than edge-snap.lua looks for a drag to start
         self.expect(self.geometry() == before, f"the window crept while held still: {before} -> {self.geometry()}")
         self.expect("drop" not in self.log_since(mark), "the drag was ended during the pause")
         self.mouse.glide_to(*s.spot("left"), 0.5)
@@ -665,7 +665,7 @@ class Live:
 
         # The same shaky click on a snapped window must not un-snap it.
         want_at, want_size = self.screen.window("left", self.titlebar)
-        lua(f'hl.dispatch(hl.dsp.focus({{ window = "address:{self.window}" }})) window_snap.snap("left")')
+        lua(f'hl.dispatch(hl.dsp.focus({{ window = "address:{self.window}" }})) edge_snap.snap("left")')
         time.sleep(0.8)
         self.expect(self.geometry() == (want_at, want_size), f"set-up: not snapped left: {self.geometry()}")
         self.press_titlebar(along=200)
@@ -702,11 +702,11 @@ class Live:
         return f"SUPER + drag from the middle of the window: filled the screen {ms:.0f} ms after letting go"
 
     def setting(self, name, value=None):
-        """Read one of window-snap.lua's settings, or change it for a test (nothing
+        """Read one of edge-snap.lua's settings, or change it for a test (nothing
         is written to disk: a Hyprland reload brings your own settings back)."""
         if value is None:
-            return lua_value(f"window_snap.settings.{name}")
-        lua(f"window_snap.settings.{name} = {value}")
+            return lua_value(f"edge_snap.settings.{name}")
+        lua(f"edge_snap.settings.{name} = {value}")
 
     def magnet_reach(self):
         """How far (px) the magnet can hold a window away from the pointer: 0 when it is off."""
@@ -751,7 +751,7 @@ class Live:
         time.sleep(0.7)
         if not snap_left:
             return None
-        lua(f'hl.dispatch(hl.dsp.focus({{ window = "address:{self.helper}" }})) window_snap.snap("left")')
+        lua(f'hl.dispatch(hl.dsp.focus({{ window = "address:{self.helper}" }})) edge_snap.snap("left")')
         time.sleep(0.6)
         c = client(self.helper)
         want = self.screen.window("left", self.titlebar)
@@ -855,8 +855,8 @@ class Live:
         first = stats()
         time.sleep(1.5)
         second = stats()
-        self.expect(first["state"] == "idle", f"window-snap.lua is still busy: {first}")
-        self.expect(first["ticks"] == second["ticks"], f"window-snap.lua is still ticking at rest: {first} -> {second}")
+        self.expect(first["state"] == "idle", f"edge-snap.lua is still busy: {first}")
+        self.expect(first["ticks"] == second["ticks"], f"edge-snap.lua is still ticking at rest: {first} -> {second}")
         return f"no timer ran in 1.5 s at rest ({second['ticks']} looks in total so far, {second['asks']} nudges)"
 
     # -- running -------------------------------------------------------------
@@ -887,8 +887,8 @@ class Live:
     def run(self, words):
         if hypr("configerrors").strip():
             raise RuntimeError("Hyprland reports config errors: fix those first (hyprctl configerrors)")
-        if "ticks=" not in lua_value("window_snap and window_snap.stats()"):
-            raise RuntimeError("window-snap.lua is not loaded (see the README: the line for hyprland.lua)")
+        if "ticks=" not in lua_value("edge_snap and edge_snap.stats()"):
+            raise RuntimeError("edge-snap.lua is not loaded (see the README: the line for hyprland.lua)")
         self.wait_for_still_pointer()
         self.open_window()
         self.mouse = FakeMouse()

@@ -1,4 +1,4 @@
-# Window Snap
+# Edge Snap
 
 Windows-style snapping for floating windows on [Omarchy](https://omarchy.org/).
 
@@ -39,7 +39,7 @@ Tiled windows are left alone.
 
 - Omarchy 4.5 or newer (floating workspaces, shell plugins, and the Lua Hyprland config)
 - Tested on Omarchy 4.5.0 with Hyprland 0.56.2. How a drag is noticed depends on how Hyprland behaves, so on a
-  version that has not been tested, Window Snap writes one line saying so to its log (see Troubleshooting).
+  version that has not been tested, Edge Snap writes one line saying so to its log (see Troubleshooting).
 - Nothing else to install.
 
 ## Install
@@ -54,7 +54,7 @@ Tiled windows are left alone.
    `~/.config/hypr/hyprland.lua`:
 
    ```lua
-   pcall(dofile, os.getenv("HOME") .. "/.config/omarchy/plugins/io.github.cbcarlson3.window-snap/lua/window-snap.lua")
+   pcall(dofile, os.getenv("HOME") .. "/.config/omarchy/plugins/io.github.cbcarlson3.edge-snap/lua/edge-snap.lua")
    ```
 
    The `pcall` means a missing file can never break the rest of your config.
@@ -68,13 +68,13 @@ If the box does not show up, run `omarchy restart shell` once.
 ## Remove
 
 1. Delete the line you added to `~/.config/hypr/hyprland.lua`, then run `hyprctl reload`.
-2. Run `omarchy plugin remove io.github.cbcarlson3.window-snap`.
-3. If you made a settings file, delete `~/.config/window-snap.conf`.
+2. Run `omarchy plugin remove io.github.cbcarlson3.edge-snap`.
+3. If you made a settings file, delete `~/.config/edge-snap.conf`.
 
 ## Settings
 
 Everything works without a settings file. To change something, copy
-[`settings.example.conf`](settings.example.conf) to `~/.config/window-snap.conf`, edit the copy, and run
+[`settings.example.conf`](settings.example.conf) to `~/.config/edge-snap.conf`, edit the copy, and run
 `hyprctl reload`. You only need to keep the lines you change.
 
 | Setting | Default | What it does |
@@ -90,20 +90,20 @@ Everything works without a settings file. To change something, copy
 | `magnet` | `off` | Windows stick to each other and to the screen sides (Hyprland's own edge snapping) |
 | `magnet_distance` | `10` | How close (pixels) a window gets before the magnet catches it |
 
-With `magnet = off`, Window Snap leaves Hyprland's `general.snap` settings exactly as you have them.
+With `magnet = off`, Edge Snap leaves Hyprland's `general.snap` settings exactly as you have them.
 
 ## Troubleshooting
 
-- Each drag writes a line to `$XDG_RUNTIME_DIR/window-snap.log` (cleared when you reboot). A mistake in the
+- Each drag writes a line to `$XDG_RUNTIME_DIR/edge-snap.log` (cleared when you reboot). A mistake in the
   settings file is noted there too, and the default is used for that line.
-- Try a snap by hand: `hyprctl eval 'window_snap.snap("right")'`.
+- Try a snap by hand: `hyprctl eval 'edge_snap.snap("right")'`.
 - Nothing happens at all: check that the line is in `hyprland.lua` and that `hyprctl configerrors` is empty.
 
 ## Known limits
 
 - Floating windows only. A tiled window dragged with `SUPER` goes back to its tile as usual.
 - With thirds, the middle of the bottom edge snaps, so a window cannot be parked half off the bottom there.
-- Fill-the-space works side to side, not up and down, and only beside a window that Window Snap snapped.
+- Fill-the-space works side to side, not up and down, and only beside a window that Edge Snap snapped.
 - Not yet tried on: two screens side by side with a real second monitor, a rotated screen, or Hyprland newer than
   0.56.2. The maths for those is covered by the tests, the real hardware is not. Reports are welcome.
 
@@ -121,10 +121,10 @@ Run the live tests on a floating workspace and keep your hands off the mouse and
 
 ## How it works
 
-Hyprland has no "drag started" or "drag ended" event. Window Snap leans on two things instead: Hyprland announces
+Hyprland has no "drag started" or "drag ended" event. Edge Snap leans on two things instead: Hyprland announces
 the focused window again when a drag begins and when it ends, and a tiny invisible nudge of the pointer shows
 whether the window is still attached to it. The full story is in the comments at the top of
-[`lua/window-snap.lua`](lua/window-snap.lua) and in [`BUILD-LOG.md`](BUILD-LOG.md).
+[`lua/edge-snap.lua`](lua/edge-snap.lua) and in [`BUILD-LOG.md`](BUILD-LOG.md).
 
 ## Licence
 
