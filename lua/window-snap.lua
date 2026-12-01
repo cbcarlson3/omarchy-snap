@@ -68,7 +68,10 @@ local DRIFT = 4            -- pointer this far (px) from its grip on the window 
 local DRIFT_SURE = 14      -- ...this far, and asking is not possible -> the drag is over
 local KEEPALIVE_TICKS = 25 -- repeat the box to the shell this often (it hides the box if we go quiet)
 local TITLEBAR_TAG = "omarchy-floating-workspace"  -- windows Omarchy gives a titlebar
-local RUN = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
+-- Never a shared folder such as /tmp: another account on the PC could put a
+-- link there under these names. Without XDG_RUNTIME_DIR, use your own cache folder.
+local RUN = os.getenv("XDG_RUNTIME_DIR")
+  or os.getenv("XDG_CACHE_HOME") or ((os.getenv("HOME") or "") .. "/.cache")
 local LOG = RUN .. "/window-snap.log"
 local SIZES = RUN .. "/window-snap-sizes"  -- remembered sizes, kept in a file so a config reload does not forget them
 local SETTINGS = (os.getenv("XDG_CONFIG_HOME") or ((os.getenv("HOME") or "") .. "/.config")) .. "/window-snap.conf"

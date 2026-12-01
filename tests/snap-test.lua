@@ -1351,6 +1351,30 @@ do
   eq("version: found inside a longer line", count(W:log(), "not been tested"), 0)
 end
 
+-- Without XDG_RUNTIME_DIR the log and sizes go to the user's own cache
+-- folder, never to a folder shared with other accounts.
+do
+  local cache = scratch .. "/cache"
+  os.execute("mkdir -p '" .. cache .. "'")
+  local faked = os.getenv
+  local asked = {}
+  os.getenv = function(key)
+    asked[key] = true
+    if key == "XDG_RUNTIME_DIR" then return nil end
+    if key == "XDG_CACHE_HOME" then return cache end
+    return faked(key)
+  end
+  local W = new_world()
+  local w = W:window("0xaaa", 300, 200, 600, 400)
+  W.active = w
+  W.snap("left")
+  os.getenv = faked
+  local file = io.open(cache .. "/window-snap-sizes", "r")
+  check("no XDG_RUNTIME_DIR: sizes go to the cache folder", file ~= nil, "no file in " .. cache)
+  if file then file:close() end
+  check("no XDG_RUNTIME_DIR: the cache folder was asked for", asked.XDG_CACHE_HOME == true, "not asked")
+end
+
 os.execute("rm -rf '" .. scratch .. "'")
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)
