@@ -1139,6 +1139,18 @@ do
   W.snap("left")
   eq("fill: nothing at the right but a full-screen window = the usual half", geometry(w), "12,68 749x784")
 
+  -- A window still sitting at a third's width (snapped while thirds were on,
+  -- then thirds switched off) was not resized by hand: no filling up to it.
+  W = new_world({})
+  local sixth = W:window("0xddd", 200, 200, 500, 300)
+  W.active = sixth
+  W.snap("top-right")
+  sixth.at.x, sixth.size.x = 1029, 495
+  w = W:window("0xaaa", 300, 200, 600, 400)
+  W.active = w
+  W.snap("left")
+  eq("fill: a neighbour at a third's width, thirds off = the usual half", geometry(w), "12,68 749x784")
+
   W = left_then(900, "fill_leftover = off\n")
   w = W:window("0xaaa", 300, 200, 600, 400)
   W.active = w

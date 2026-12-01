@@ -8,11 +8,9 @@ public MIT repo, then post a link and a short recording in Omarchy discussion #1
   (`~/.config/window-snap.conf`, example in `settings.example.conf`), and the magnet (Hyprland's own
   `general.snap`, switched on by `magnet = on`).
 - Renamed: plugin ID `io.github.cbcarlson3.window-snap`, shown name "Window Snap". The repo root is the plugin.
-- Tests (2026-12-01): `tests/snap-test unit` 238 passed. `tests/snap-test live` 23 of 23 with the magnet on;
-  with it off 22 passed and the magnet test skipped. Fixed that day: a full-screen snapped window hid the
-  real neighbour from fill-the-space.
-- dell3 runs it straight from this repo (see `CLAUDE.md`). Chris's settings file has `magnet = on` and, for
-  trying it out, `thirds = on` (ask him whether to keep it).
+- Tests (2026-12-01): `tests/snap-test unit` 239 passed. `tests/snap-test live` 23 of 23 with the magnet on;
+  with it off 22 passed and the magnet test skipped. Two fill-the-space fixes that day (see `BUILD-LOG.md`).
+- dell3 runs it straight from this repo (see `CLAUDE.md`). Chris's settings file has `magnet = on` (thirds back to the default).
   Old live files are in `~/.cache/window-snap-old-2026-11-30/` (safe to delete once Chris is happy).
 
 **Chris's decisions (2026-11-30):** add-ons as listed above; keyboard snapping not picked; leave his email in the

@@ -355,9 +355,10 @@ local function fill(r, m, w)
 
   -- A neighbour that ends on a usual line needs nothing special (and with
   -- thirds, one third taken must not turn the other side into two thirds).
+  -- All the usual lines count, whatever `thirds` says now: a window snapped
+  -- to a third before thirds were switched off was not resized by hand.
   local third = (aw - gap * 2) / 3
-  local lines = thirds(m) and { third, third * 2 + gap } or { (aw - gap) / 2 }
-  for _, line in ipairs(lines) do
+  for _, line in ipairs({ (aw - gap) / 2, third, third * 2 + gap }) do
     if math.abs(taken - line) <= 3 then return r end
   end
   local width = aw - taken - gap

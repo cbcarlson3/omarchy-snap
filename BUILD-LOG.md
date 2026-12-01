@@ -105,3 +105,9 @@
     was sitting where the tests never put one.
   - Write the failing check first. It failed for the reason I expected, so I knew the fix fixed that and not
     something next to it.
+- **Broke again, same day (Chris spotted it):** the left edge gave two thirds, the right edge a half. Cause: a
+  window snapped to a third while `thirds = on`, still there after thirds were switched off. Fill-the-space took
+  it for a window stretched by hand and filled up to it. It only showed once the fix above let fill-the-space
+  see past the full-screen window. **Fix:** a neighbour at any usual width (half, third, two thirds) is never
+  "stretched by hand", whatever `thirds` says now. One new unit check (239). Real drags 23 of 23, magnet on.
+- **Learned:** fixing one bug can uncover the next one it was hiding. Try the thing by hand again after a fix.
