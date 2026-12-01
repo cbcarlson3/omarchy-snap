@@ -22,6 +22,8 @@ review (`gh issue view 16446 --repo omacom/omarchy-plugin-marketplace --comments
 comment in Omarchy discussion #18145 with the link and `~/Videos/window-snap-demo.mp4` (Chris approves the words).
 
 **Gotchas:**
+- Until the plugin is listed, do not push to `main`: both bot checks passed at commit `23ab07f` and the
+  maintainer's approval is tied to that exact commit. Work on a branch and merge after it is listed.
 - Drag detection relies on Hyprland 0.56.2 announcing the focused window again when a drag starts and ends.
   Run `tests/snap-test live` after every Hyprland update. Untested versions get a note in the log.
 - `tests/snap-test` with no word after it runs the real drags too: always say `unit` or `live`.
