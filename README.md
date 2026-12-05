@@ -23,10 +23,10 @@ Drag a window by its titlebar, or hold `SUPER` and drag it from anywhere. Let go
 
 Only the pointer counts, like in Windows. A window that hangs off the screen does not snap by itself.
 
-**Snap Assist.** After a left or right half snap, pick another floating window from the thumbnails on the other side.
-Use the arrow keys or Tab and press Enter, or click a thumbnail. Esc or a click outside dismisses the chooser.
-Only windows on that monitor and workspace are offered. A side already occupied by a snapped window stays in place.
-Both windows remember their old sizes.
+**Snap Assist.** Release a window at a side or corner and thumbnails of the other windows on that
+workspace and monitor appear automatically. Click a thumbnail once to snap that window into the space
+on the opposite side. You can also use the arrow keys or Tab and press Enter. Esc or a click outside
+dismisses the chooser. Full-width and centre-third snaps have no opposite side.
 
 ![A journal snapped left, with two window previews to choose from on the right](media/snap-assist.png)
 
@@ -40,7 +40,7 @@ the second one fills what is left, with the usual gap, instead of overlapping th
 sides, and to the sides of the screen. Handy for lining up a few small windows on a big screen.
 
 Snapped windows keep your Omarchy gaps and leave room for the bar. The box takes its colour from your theme.
-Tiled windows are left alone.
+Choosing a tiled window in Snap Assist floats it so it fits the selected space.
 
 ## What it needs
 
@@ -92,7 +92,7 @@ Everything works without a settings file. To change something, copy
 | `thirds` | `auto` | Thirds instead of halves: `auto` (wide screens only), `on`, `off` |
 | `fill_leftover` | `on` | A window snapped beside a snapped one fills the space left over |
 | `restore_size` | `on` | Dragging a snapped window away gives it its old size back |
-| `assist` | `on` | Offer a companion window after a left or right half snap |
+| `assist` | `on` | Show the other windows after a side or corner snap |
 | `preview` | `on` | Show the see-through box while dragging |
 | `preview_opacity` | `32` | How solid the box is, in percent. `0` = just an outline |
 | `magnet` | `off` | Windows stick to each other and to the screen sides (Hyprland's own edge snapping) |

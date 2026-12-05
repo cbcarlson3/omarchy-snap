@@ -304,6 +304,12 @@ local function new_world(opts)
   -- rounded on its own (halves away from zero), so across the zero line it
   -- comes out 1 px too big.
   local function away(n) return n >= 0 and math.floor(n + 0.5) or -math.floor(-n + 0.5) end
+  function hl.dsp.window.float(spec)
+    return function() target(spec).floating = spec.action == "on" end
+  end
+  function hl.dsp.window.fullscreen(spec)
+    return function() target(spec).fullscreen = 0 end
+  end
   function hl.dsp.window.resize(spec)
     return function()
       local w = target(spec)
@@ -481,13 +487,14 @@ end
 
 -- The offer is tied to one real drop. The companion uses the same placement
 -- and restore path as a dragged window, even if the picker sends a late click.
-local function offer_world(settings)
+local function offer_world(settings, extra, y, seated)
   local W = new_world({ settings = settings })
-  local companion = W:window("0xbbb", 20, 70, 300, 210)
+  local companion = W:window("0xbbb", 20, 70, 300, 210, extra)
+  if seated then W:focus(companion); W.snap("left") end
   W:window("0xccc", 10, 20, 300, 200, { workspace = { id = 2 } })
-  W:window("0xddd", 30, 40, 200, 100, { pinned = true })
+  W:window("0xddd", 30, 40, 200, 100, { monitor = { name = "other" } })
   local anchor = grabbed(W)
-  W:glide_to(1600, 430, 500)
+  W:glide_to(1600, y or 430, 500)
   W:release()
   W:run(2)
   return W, anchor, companion, W:last_sent():match("^edge%-snap assist%-open (%x+) ")
@@ -508,6 +515,25 @@ do
   companion.at.x = 60
   _G.edge_snap.pick(token, companion.address)
   eq("assist: second click cannot move it back", companion.at.x, 60)
+end
+
+for _, case in ipairs({
+  { "tiled", { floating = false } }, { "maximized", { fullscreen = 1 } },
+  { "fullscreen", { fullscreen = 2 } }, { "pinned", { pinned = true } },
+  { "already snapped", {}, seated = true },
+}) do
+  local W, _, w, token = offer_world(nil, case[2], 0, case.seated)
+  check("assist: corner drop offers " .. case[1], token and W.sent[#W.sent - 1]:match(" 0xbbb$"))
+  _G.edge_snap.pick(token, w.address)
+  eq("assist: click places " .. case[1] .. " on the opposite side", geometry(w), "12,68 749x784")
+  check("assist: selected companion is floating", w.floating and w.fullscreen == 0)
+end
+
+do
+  local W, _, w, token = offer_world("thirds = on", nil, 430)
+  check("assist: a right third offers the remaining two thirds", token and W:last_sent():match("10 36 1007 818$"))
+  _G.edge_snap.pick(token, w.address)
+  eq("assist: pick occupies the offered two thirds", geometry(w), "12,68 1003x784")
 end
 
 do

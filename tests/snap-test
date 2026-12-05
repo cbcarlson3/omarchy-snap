@@ -850,7 +850,7 @@ class Live:
             self.close_helper()
 
     def test_snap_assist(self):
-        # Enter selects a real window. Only drive the picker on a workspace
+        # A click selects a real window. Only drive the picker on a workspace
         # containing our throwaway windows, where that choice is unambiguous.
         workspace = client(self.window)["workspace"]["id"]
         if any(c["workspace"]["id"] == workspace and c["address"] != self.window for c in clients()):
@@ -860,23 +860,29 @@ class Live:
         try:
             self.setting("thirds", '"off"')
             self.open_helper(False)
+            lua(f'hl.dispatch(hl.dsp.window.float({{ window = "address:{self.helper}", action = "off" }}))')
+            self.expect(not client(self.helper)["floating"], "the companion should begin tiled")
             self.setting("assist", "true")
             self.reset()
             self.press_titlebar()
-            self.mouse.glide_to(*self.screen.spot("left"), 0.5)
+            self.mouse.glide_to(*self.screen.spot("top-left"), 0.5)
             time.sleep(0.2)
             self.let_go()
             time.sleep(0.35)
             self.expect("edge-snap-assist" in hypr("j/layers"), "the companion chooser did not open")
             self.shot("snap-assist")
-            subprocess.run(["wtype", "-k", "Return"], check=True)
+            x, y, w, h = self.screen.box("right")
+            self.mouse.goto(x + w / 2, y + h / 2)
+            self.mouse.button(True)
+            time.sleep(0.05)
+            self.mouse.button(False)
             time.sleep(0.35)
             c = client(self.helper)
             self.expect((c["at"], c["size"]) == self.screen.window("right", self.titlebar),
                         "the selected window did not land in the opposite half")
             self.expect(active_address() == self.helper, "the selected window did not take focus")
             self.expect("edge-snap-assist" not in hypr("j/layers"), "the chooser stayed open")
-            return "Enter placed and focused the companion"
+            return "corner drop opened the chooser, one click placed and focused the tiled companion"
         finally:
             self.setting("assist", "false")
             self.setting("thirds", f'"{thirds}"')
