@@ -425,7 +425,7 @@ end, { non_consuming = true, ignore_mods = true })
 outside_click:set_enabled(false)
 
 local function eligible(w, o)
-  return w and w.mapped ~= false and not w.hidden
+  return w and w.mapped ~= false and (not w.hidden or w.group)
     and w.workspace and w.workspace.id == o.workspace and w.monitor and w.monitor.name == o.monitor
 end
 
@@ -473,6 +473,12 @@ local function pick(token, address)
   local s = snapped[o.anchor]
   if not s or math.abs(anchor.at.x - s.x) > 2 or math.abs(anchor.at.y - s.y) > 2
     or math.abs(anchor.size.x - s.w) > 2 or math.abs(anchor.size.y - s.h) > 2 then return end
+  -- Group members share geometry until the selected window leaves the group.
+  local group = w.group
+  if group and group.size > 1 then
+    group:remove(w)
+    if w.group and w.group.size > 1 then return end
+  end
   -- Only the chosen window leaves tiling or fullscreen.
   if (w.fullscreen or 0) ~= 0 then
     local mode = w.fullscreen == 1 and "maximized" or "fullscreen"

@@ -487,14 +487,14 @@ end
 
 -- The offer is tied to one real drop. The companion uses the same placement
 -- and restore path as a dragged window, even if the picker sends a late click.
-local function offer_world(settings, extra, y, seated)
+local function offer_world(settings, extra, y, seated, x)
   local W = new_world({ settings = settings })
   local companion = W:window("0xbbb", 20, 70, 300, 210, extra)
   if seated then W:focus(companion); W.snap("left") end
   W:window("0xccc", 10, 20, 300, 200, { workspace = { id = 2 } })
   W:window("0xddd", 30, 40, 200, 100, { monitor = { name = "other" } })
   local anchor = grabbed(W)
-  W:glide_to(1600, y or 430, 500)
+  W:glide_to(x or 1600, y or 430, 500)
   W:release()
   W:run(2)
   return W, anchor, companion, W:last_sent():match("^edge%-snap assist%-open (%x+) ")
@@ -527,6 +527,34 @@ for _, case in ipairs({
   _G.edge_snap.pick(token, w.address)
   eq("assist: click places " .. case[1] .. " on the opposite side", geometry(w), "12,68 749x784")
   check("assist: selected companion is floating", w.floating and w.fullscreen == 0)
+end
+
+do
+  local W = new_world()
+  local group = { size = 2 }
+  function group:remove(w)
+    w.group, w.hidden, self.size = nil, false, self.size - 1
+  end
+  local first = W:window("0x111", 20, 70, 300, 210, { group = group, floating = false, focus_history_id = 0 })
+  local second = W:window("0x222", 20, 70, 300, 210, { group = group, floating = false, hidden = true, focus_history_id = 1 })
+  grabbed(W)
+  W:glide_to(1600, 430, 500)
+  W:release()
+  W:run(2)
+  local token = W:last_sent():match("^edge%-snap assist%-open (%x+) ")
+  check("assist: both group members appear in focus order", token and W.sent[#W.sent - 1]:match(" 0x111,0x222$"))
+  _G.edge_snap.pick(token, second.address)
+  check("assist: selected tab leaves the group", not second.group and second.floating)
+  eq("assist: selected tab fills the slot", geometry(second), "12,68 749x784")
+  check("assist: unselected tab stays grouped and tiled", first.group == group and not first.floating)
+  eq("assist: unselected tab keeps its geometry", geometry(first), "20,70 300x210")
+end
+
+do
+  local _, _, _, full = offer_world(nil, nil, 0, false, 768)
+  local _, _, _, centre = offer_world("thirds = on", nil, 864, false, 768)
+  eq("assist: full width has no opposite side", full, nil)
+  eq("assist: centre third has no opposite side", centre, nil)
 end
 
 do
