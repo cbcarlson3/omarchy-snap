@@ -1,4 +1,5 @@
 import QtQuick 6.11
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
@@ -12,6 +13,7 @@ PanelWindow {
   property string listToken: ""
   property var addresses: []
   property string output: ""
+  property bool useWallpaper: false
   property rect slot: Qt.rect(0, 0, 1, 1)
   readonly property bool open: token !== ""
   readonly property var outputScreen: Quickshell.screens.find(s => s.name === output) || null
@@ -36,10 +38,11 @@ PanelWindow {
       listToken = key
       break
     case "assist-open":
-      if (parts.length !== 8 || listToken !== key) return
-      const box = parts.slice(4).map(Number)
+      if (listToken !== key || !(parts.length === 8 || (parts.length === 9 && parts[8] === "wallpaper"))) return
+      const box = parts.slice(4, 8).map(Number)
       if (!box.every(n => Number.isSafeInteger(n) && Math.abs(n) <= 100000)
           || box[2] <= 0 || box[3] <= 0) return
+      useWallpaper = parts[8] === "wallpaper"
       output = parts[3]
       slot = Qt.rect(box[0], box[1], box[2], box[3])
       focusPrime.restart()
@@ -97,27 +100,43 @@ PanelWindow {
   Timer { id: focusPrime; interval: 75 }
   mask: Region { width: panel.open ? panel.width : 0; height: panel.open ? panel.height : 0 }
 
-
-  Rectangle {
+  Item {
     id: surface
     anchors.fill: parent
-    color: Commons.Color.menu.background
-    radius: Style.cornerRadius
-    border.width: 1
-    border.color: Commons.Color.menu.border
+    clip: true
     opacity: panel.open ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: Style.duration(panel.open ? 150 : 110); easing.type: Easing.OutCubic } }
 
+    // Without compositor blur, sample the corresponding part of the Omarchy
+    // wallpaper so full-sized apps do not show up between their thumbnails.
+    Image {
+      x: -panel.margins.left
+      y: -panel.margins.top
+      width: panel.outputScreen?.width ?? 0
+      height: panel.outputScreen?.height ?? 0
+      source: panel.visible && panel.useWallpaper
+        ? Commons.Util.fileUrl(Quickshell.env("HOME") + "/.local/state/omarchy/current/background") : ""
+      sourceSize.width: 48
+      fillMode: Image.PreserveAspectCrop
+      asynchronous: true
+      cache: false
+    }
+    Rectangle { anchors.fill: parent; color: Qt.alpha(Commons.Color.accent, 0.08) }
     MouseArea { anchors.fill: parent; onClicked: panel.dismiss() }
 
     GridView {
       id: tiles
-      readonly property int columns: count <= 2 ? 1 : Math.max(1, Math.min(count, Math.floor(width / Style.space(220))))
-      readonly property real tileHeight: Math.min(Style.space(185), Math.max(1, surface.height - 2 * Style.space(12)))
+      readonly property real gutter: Style.space(28)
+      readonly property int preferredColumns: Math.max(1, Math.ceil(Math.sqrt(count)))
+      readonly property int columns: Math.max(1, Math.min(preferredColumns,
+        Math.floor(width / Style.space(225))))
+      readonly property real tileHeight: Math.max(1, Math.min(surface.height,
+        Style.space(330), cellWidth * 0.8 + gutter))
       anchors.centerIn: parent
-      width: Math.max(1, parent.width - 2 * Style.space(12))
-      height: Math.max(1, Math.min(parent.height - 2 * Style.space(12), Math.ceil(count / columns) * tileHeight))
-      cellWidth: width / columns
+      width: Math.max(1, Math.min(parent.width - Math.min(gutter, parent.width / 8),
+        preferredColumns * Style.space(390)))
+      height: Math.max(1, Math.min(parent.height, Math.ceil(count / columns) * tileHeight))
+      cellWidth: Math.max(1, Math.floor(width / columns))
       cellHeight: tileHeight
       clip: true
       focus: true
@@ -134,6 +153,16 @@ PanelWindow {
       Keys.onUpPressed: moveCurrentIndexUp()
       Keys.onDownPressed: moveCurrentIndexDown()
 
+      // The flickable accepts clicks before they reach the surface behind it.
+      MouseArea {
+        parent: tiles.contentItem
+        z: -1
+        y: tiles.originY
+        width: tiles.width
+        height: Math.max(tiles.height, tiles.contentHeight)
+        onClicked: panel.dismiss()
+      }
+
       delegate: Item {
         id: tile
         required property var modelData
@@ -147,18 +176,34 @@ PanelWindow {
         Accessible.name: tile.label
         Accessible.onPressAction: panel.pick(index)
 
-        Rectangle {
+        readonly property bool selected: tiles.currentIndex === index
+        readonly property real maxWidth: Math.max(1, width - tiles.gutter)
+        readonly property real maxHeight: Math.max(1, height - tiles.gutter - caption.height - Style.space(6))
+        readonly property real aspect: capture.sourceSize.height > 0 && capture.sourceSize.width > 0
+          ? capture.sourceSize.width / capture.sourceSize.height : 1.6
+
+        Item {
           id: card
           anchors.centerIn: parent
-          width: Math.min(parent.width - 2 * Style.space(4), Style.space(350))
-          height: parent.height - 2 * Style.space(4)
-          radius: Style.cornerRadius
-          color: Commons.Color.popups.background
-          border.color: tiles.currentIndex === tile.index ? Commons.Color.accent : Commons.Color.popups.border
-          border.width: tiles.currentIndex === tile.index ? 2 : 1
-          Item {
-            id: picture
-            anchors { top: parent.top; bottom: label.top; left: parent.left; right: parent.right; margins: Style.space(8) }
+          width: Math.min(tile.maxWidth, tile.maxHeight * tile.aspect)
+          height: frame.height + Style.space(6) + caption.height
+
+          RectangularShadow {
+            anchors.fill: frame
+            radius: frame.radius
+            blur: Style.space(tile.selected ? 18 : 10)
+            spread: Style.space(tile.selected ? 2 : 1)
+            color: Qt.alpha(Commons.Color.accent, tile.selected ? 0.78 : 0.35)
+          }
+          Rectangle {
+            id: frame
+            width: parent.width
+            height: width / tile.aspect
+            radius: Style.space(5)
+            color: Commons.Color.popups.background
+            border.color: Qt.alpha(Commons.Color.accent, tile.selected ? 1 : 0.65)
+            border.width: tile.selected ? 2 : 1
+
             Image {
               anchors.centerIn: parent
               width: Math.min(Style.space(48), parent.width, parent.height)
@@ -169,9 +214,10 @@ PanelWindow {
             ScreencopyView {
               id: capture
               anchors.centerIn: parent
-              width: implicitWidth
-              height: implicitHeight
-              constraintSize: Qt.size(picture.width, picture.height)
+              readonly property real inset: Style.space(3)
+              width: Math.max(0, Math.min(frame.width - 2 * inset, (frame.height - 2 * inset) * tile.aspect))
+              height: width / tile.aspect
+              constraintSize: Qt.size(tile.maxWidth, tile.maxHeight)
               property bool stoppedCapture: false
               onStopped: stoppedCapture = true
               captureSource: stoppedCapture ? null : tile.handle
@@ -179,17 +225,31 @@ PanelWindow {
               paintCursor: false
             }
           }
-          Text {
-            id: label
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: Style.space(8) }
-            textFormat: Text.PlainText
-            text: tile.label
-            font.family: Style.font.family
-            font.pixelSize: Style.font.body
-            color: Commons.Color.popups.text
-            horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideRight
-            maximumLineCount: 1
+          Rectangle {
+            id: caption
+            anchors.top: frame.bottom
+            anchors.topMargin: Style.space(6)
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(card.width, label.implicitWidth + 2 * Style.space(9))
+            height: label.implicitHeight + 2 * Style.space(3)
+            radius: height / 2
+            color: Qt.alpha(Commons.Color.popups.background, 0.91)
+
+            Text {
+              id: label
+              anchors.fill: parent
+              anchors.leftMargin: Style.space(9)
+              anchors.rightMargin: Style.space(9)
+              textFormat: Text.PlainText
+              text: tile.label
+              font.family: Style.font.family
+              font.pixelSize: Style.font.body
+              color: Commons.Color.popups.text
+              horizontalAlignment: Text.AlignHCenter
+              verticalAlignment: Text.AlignVCenter
+              elide: Text.ElideRight
+              maximumLineCount: 1
+            }
           }
           MouseArea {
             anchors.fill: parent

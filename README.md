@@ -28,7 +28,7 @@ workspace and monitor appear automatically. Click a thumbnail once to snap that 
 on the opposite side. You can also use the arrow keys or Tab and press Enter. Esc or a click outside
 dismisses the chooser. Full-width and centre-third snaps have no opposite side.
 
-![A journal snapped left, with two window previews to choose from on the right](media/snap-assist.png)
+![Field Journal snapped left, with four window previews spaced across the other half of the desktop](media/snap-assist.png)
 
 **Wide screens (21:9 and wider)** get thirds instead of halves. The left and right edges give a third. The bottom
 edge gives the rest: its middle is the centre third, and either side of the middle is two thirds.

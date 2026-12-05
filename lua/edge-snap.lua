@@ -461,7 +461,8 @@ local function make_offer(w, m, outer)
       batch = {}
     end
   end
-  assist_event(string.format("open %s %s %d %d %d %d", o.token, m.name, table.unpack(o.rect)))
+  local backdrop = option("decoration.blur.enabled", true) == false and " wallpaper" or ""
+  assist_event(string.format("open %s %s %d %d %d %d", o.token, m.name, table.unpack(o.rect)) .. backdrop)
 end
 
 local function pick(token, address)
@@ -806,7 +807,7 @@ end
 hl.on("window.move_to_workspace", function(w)
   if offer and w and (w.address == offer.anchor or offer.allowed[w.address]) then close_offer() end
 end)
-hl.layer_rule({ match = { namespace = "^edge-snap-assist$" }, no_anim = true, animation = "none" })
+hl.layer_rule({ match = { namespace = "^edge-snap-assist$" }, blur = true, xray = true, no_anim = true, animation = "none" })
 
 -- The box draws itself in and out, so Hyprland should not add its own fade.
 hl.layer_rule({ match = { namespace = "^edge-snap-preview$" }, no_anim = true, animation = "none" })

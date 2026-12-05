@@ -534,6 +534,7 @@ end
 
 do
   local W = new_world()
+  W.config["decoration.blur.enabled"] = false
   local group = { size = 2 }
   function group:remove(w)
     w.group, w.hidden, self.size = nil, false, self.size - 1
@@ -545,6 +546,7 @@ do
   W:release()
   W:run(2)
   local token = W:last_sent():match("^edge%-snap assist%-open (%x+) ")
+  check("assist: uses wallpaper when compositor blur is off", W:last_sent():match(" wallpaper$"))
   check("assist: both group members appear in focus order", token and W.sent[#W.sent - 1]:match(" 0x111,0x222$"))
   _G.edge_snap.pick(token, second.address)
   check("assist: selected tab leaves the group", not second.group and second.floating)
