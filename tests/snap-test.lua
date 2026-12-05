@@ -263,6 +263,12 @@ local function new_world(opts)
     end
   end
   function hl.get_window(selector) return W.windows[(selector:gsub("^address:", ""))] end
+  function hl.get_windows()
+    local list = {}
+    for _, w in pairs(W.windows) do list[#list + 1] = w end
+    return list
+  end
+  function hl.dsp.focus(spec) return function() W:focus(target(spec)) end end
   function hl.get_active_window() return W.active end
   function hl.get_cursor_pos() return { x = W.cursor.x, y = W.cursor.y } end
   function hl.get_monitor_at_cursor() return W:monitor_at(W.cursor.x, W.cursor.y) end
@@ -279,6 +285,12 @@ local function new_world(opts)
     table.insert(W.timers, { at = W.now + o.timeout, fn = fn, id = W.serial })
     return {}
   end
+  function hl.bind(key, fn, opts)
+    local binding = { pressed = fn, opts = opts }
+    function binding:set_enabled(enabled) self.enabled = enabled end
+    W.click_binding = binding
+    return binding
+  end
   function hl.layer_rule() return {} end
   function hl.dispatch(d) return d() end
   function hl.dsp.event(text) return function() table.insert(W.sent, text) end end
@@ -292,6 +304,13 @@ local function new_world(opts)
   -- rounded on its own (halves away from zero), so across the zero line it
   -- comes out 1 px too big.
   local function away(n) return n >= 0 and math.floor(n + 0.5) or -math.floor(-n + 0.5) end
+  function hl.dsp.window.alter_zorder(spec) return function() W.raised = target(spec) end end
+  function hl.dsp.window.float(spec)
+    return function() target(spec).floating = spec.action == "on" end
+  end
+  function hl.dsp.window.fullscreen(spec)
+    return function() target(spec).fullscreen = 0 end
+  end
   function hl.dsp.window.resize(spec)
     return function()
       local w = target(spec)
@@ -465,6 +484,120 @@ do
   end
   eq("resting at 120 different sub-pixel spots: never taken for a let-go", ended, 0)
   eq("resting at 120 different sub-pixel spots: window never creeps", crept, 0)
+end
+
+-- The offer is tied to one real drop. The companion uses the same placement
+-- and restore path as a dragged window, even if the picker sends a late click.
+local function offer_world(settings, extra, y, seated, x)
+  local W = new_world({ settings = settings })
+  local companion = W:window("0xbbb", 20, 70, 300, 210, extra)
+  if seated then W:focus(companion); W.snap("left") end
+  W:window("0xccc", 10, 20, 300, 200, { workspace = { id = 2 } })
+  W:window("0xddd", 30, 40, 200, 100, { monitor = { name = "other" } })
+  local anchor = grabbed(W)
+  W:glide_to(x or 1600, y or 430, 500)
+  W:release()
+  W:run(2)
+  return W, anchor, companion, W:last_sent():match("^edge%-snap assist%-open (%x+) ")
+end
+
+do
+  local W, anchor, companion, token = offer_world()
+  check("assist: a side drop offers the left slot", token and W:last_sent():match("eDP%-1 10 36 753 818$"))
+  check("assist: only the eligible companion is listed", W.sent[#W.sent - 1]:match(" 0xbbb$"))
+  _G.edge_snap.pick("stale", companion.address)
+  _G.edge_snap.pick(token, "0xccc")
+  eq("assist: stale or unoffered picks do nothing", geometry(companion), "20,70 300x210")
+  W:focus(companion)  -- Hyprland can refocus the window under the chooser
+  _G.edge_snap.pick(token, companion.address)
+  eq("assist: companion lands in offered half", geometry(companion), "12,68 749x784")
+  eq("assist: selected companion is on top", W.raised, companion)
+  eq("assist: pick keeps the anchor in place", geometry(anchor), "775,68 749x784")
+  check("assist: remembers companion's floating size", read("edge-snap-sizes"):find("300 210", 1, true))
+  eq("assist: accepted pick closes the offer", W:last_sent(), "edge-snap assist-close " .. token)
+  companion.at.x = 60
+  _G.edge_snap.pick(token, companion.address)
+  eq("assist: second click cannot move it back", companion.at.x, 60)
+end
+
+for _, case in ipairs({
+  { "tiled", { floating = false } }, { "maximized", { fullscreen = 1 } },
+  { "fullscreen", { fullscreen = 2 } }, { "pinned", { pinned = true } },
+  { "already snapped", {}, seated = true },
+}) do
+  local W, _, w, token = offer_world(nil, case[2], 0, case.seated)
+  check("assist: corner drop offers " .. case[1], token and W.sent[#W.sent - 1]:match(" 0xbbb$"))
+  _G.edge_snap.pick(token, w.address)
+  eq("assist: click places " .. case[1] .. " in the opposite corner", geometry(w), "12,68 749x370")
+  check("assist: selected companion is floating", w.floating and w.fullscreen == 0)
+end
+
+for _, corner in ipairs({
+  { "top-left",     0,    0, "773 36 753 404",  "775,68 749x370" },
+  { "top-right",    1535, 0, "10 36 753 404",   "12,68 749x370" },
+  { "bottom-left",  0,  863, "773 450 753 404", "775,482 749x370" },
+  { "bottom-right", 1535, 863, "10 450 753 404", "12,482 749x370" },
+}) do
+  local W, _, w, token = offer_world(nil, nil, corner[3], false, corner[2])
+  check("assist: " .. corner[1] .. " offers the opposite quarter", token and W:last_sent():match(corner[4] .. "$"))
+  _G.edge_snap.pick(token, w.address)
+  eq("assist: " .. corner[1] .. " companion matches the offered quarter", geometry(w), corner[5])
+end
+
+do
+  local W = new_world()
+  W.config["decoration.blur.enabled"] = false
+  local group = { size = 2 }
+  function group:remove(w)
+    w.group, w.hidden, self.size = nil, false, self.size - 1
+  end
+  local first = W:window("0x111", 20, 70, 300, 210, { group = group, floating = false, focus_history_id = 0 })
+  local second = W:window("0x222", 20, 70, 300, 210, { group = group, floating = false, hidden = true, focus_history_id = 1 })
+  grabbed(W)
+  W:glide_to(1600, 430, 500)
+  W:release()
+  W:run(2)
+  local token = W:last_sent():match("^edge%-snap assist%-open (%x+) ")
+  check("assist: uses wallpaper when compositor blur is off", W:last_sent():match(" wallpaper$"))
+  check("assist: both group members appear in focus order", token and W.sent[#W.sent - 1]:match(" 0x111,0x222$"))
+  _G.edge_snap.pick(token, second.address)
+  check("assist: selected tab leaves the group", not second.group and second.floating)
+  eq("assist: selected tab fills the slot", geometry(second), "12,68 749x784")
+  check("assist: unselected tab stays grouped and tiled", first.group == group and not first.floating)
+  eq("assist: unselected tab keeps its geometry", geometry(first), "20,70 300x210")
+end
+
+do
+  local _, _, _, full = offer_world(nil, nil, 0, false, 768)
+  local _, _, _, centre = offer_world("thirds = on", nil, 864, false, 768)
+  eq("assist: full width has no opposite side", full, nil)
+  eq("assist: centre third has no opposite side", centre, nil)
+end
+
+do
+  local W, _, w, token = offer_world("thirds = on", nil, 430)
+  check("assist: a right third offers the remaining two thirds", token and W:last_sent():match("10 36 1007 818$"))
+  _G.edge_snap.pick(token, w.address)
+  eq("assist: pick occupies the offered two thirds", geometry(w), "12,68 1003x784")
+end
+
+do
+  local W, anchor, companion, token = offer_world()
+  check("assist: outside click passes through", W.click_binding.opts.non_consuming)
+  W.click_binding.pressed()  -- pointer is still over the anchor
+  check("assist: stops listening for outside clicks", not W.click_binding.enabled)
+  _G.edge_snap.pick(token, companion.address)
+  eq("assist: cancelling preserves companion", geometry(companion), "20,70 300x210")
+  W, anchor, companion, token = offer_world()
+  anchor.at.y = anchor.at.y + 20
+  _G.edge_snap.pick(token, companion.address)
+  eq("assist: anchor moved before pick", geometry(companion), "20,70 300x210")
+  W, anchor, companion, token = offer_world()
+  W.snap("left")
+  _G.edge_snap.pick(token, companion.address)
+  eq("assist: manual resnap invalidates the old offer", geometry(companion), "20,70 300x210")
+  W, anchor, companion, token = offer_world("assist = off\n")
+  eq("assist: can be disabled independently of preview", token, nil)
 end
 
 -- Let go at the right edge without moving: snapped at once.

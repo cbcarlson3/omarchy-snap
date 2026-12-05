@@ -64,14 +64,23 @@ Item {
     onTriggered: root.shown = false
   }
 
+  SnapAssist { id: assist }
+
   Connections {
     target: Hyprland
     function onRawEvent(event) {
-      if (!event || String(event.name) !== "custom") return
+      if (!event) return
+      // A Lua reload drops the active offer, including on Hyprland 0.56.
+      if (event.name === "configreloaded") {
+        assist.token = ""
+        return
+      }
+      if (event.name !== "custom") return
       var parts = String(event.data).split(" ")
-      if (parts[0] !== "edge-snap") return
+      if (parts.length < 2 || parts[0] !== "edge-snap") return
       if (parts[1] === "show" && parts.length >= 6) root.show(parts[2], parts[3], parts[4], parts[5], parts[6])
       else if (parts[1] === "hide") root.hide()
+      else if (parts[1].startsWith("assist-")) assist.receive(parts)
     }
   }
 

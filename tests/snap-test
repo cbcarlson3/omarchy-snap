@@ -18,6 +18,7 @@ the button is let go, that each zone gives the right box, and that nothing
 keeps running afterwards. Exit code 0 means everything passed.
 """
 import json
+import math
 import os
 import shutil
 import socket
@@ -283,7 +284,7 @@ class Screen:
         bar = self.bar if titlebar else 0
 
         def r(n):
-            return int(n + 0.5)
+            return math.floor(n + 0.5)
         return [r(x + self.border), r(y + self.border + bar)], [r(w - 2 * self.border), r(h - 2 * self.border - bar)]
 
     def spot(self, zone):
@@ -849,6 +850,48 @@ class Live:
         finally:
             self.close_helper()
 
+    def test_snap_assist(self):
+        # A click selects a real window. Only drive the picker on a workspace
+        # containing our throwaway windows, where that choice is unambiguous.
+        workspace = client(self.window)["workspace"]["id"]
+        if any(c["workspace"]["id"] == workspace and c["address"] != self.window for c in clients()):
+            self.notes.append("Snap Assist needs an empty workspace for its two throwaway windows")
+            return "skipped (workspace has other windows)"
+        thirds = self.setting("thirds")
+        try:
+            self.setting("thirds", '"off"')
+            self.open_helper(False)
+            lua(f'hl.dispatch(hl.dsp.window.float({{ window = "address:{self.helper}", action = "off" }}))')
+            self.expect(not client(self.helper)["floating"], "the companion should begin tiled")
+            self.setting("assist", "true")
+            self.reset()
+            self.press_titlebar()
+            self.mouse.glide_to(*self.screen.spot("top-left"), 0.5)
+            time.sleep(0.2)
+            self.let_go()
+            time.sleep(0.35)
+            self.expect("edge-snap-assist" in hypr("j/layers"), "the companion chooser did not open")
+            self.shot("snap-assist")
+            x, y, w, h = self.screen.box("top-right")
+            self.mouse.goto(x + w / 2, y + h / 2)
+            self.mouse.button(True)
+            time.sleep(0.05)
+            self.mouse.button(False)
+            time.sleep(0.35)
+            c = client(self.helper)
+            # The companion fills the distance between the rounded horizontal edges.
+            width = math.floor(x + w + 0.5) - math.floor(x + 0.5)
+            expected = self.screen.window("top-right", self.titlebar, box=(x, y, width, h))
+            self.expect((c["at"], c["size"]) == expected,
+                        "the selected window did not land in the top-right quarter")
+            self.expect(active_address() == self.helper, "the selected window did not take focus")
+            self.expect("edge-snap-assist" not in hypr("j/layers"), "the chooser stayed open")
+            return "corner drop opened the chooser, one click placed and focused the tiled companion"
+        finally:
+            self.setting("assist", "false")
+            self.setting("thirds", f'"{thirds}"')
+            self.close_helper()
+
     def test_nothing_runs_at_rest(self):
         self.reset()
         time.sleep(2.2)                      # let the short look after a focus change run out
@@ -880,6 +923,7 @@ class Live:
                 for z in ("left-third", "center-third", "right-two-thirds")]
         out += [
             ("magnet: windows stick to each other", self.test_magnet),
+            ("snap assist: choose a companion window", self.test_snap_assist),
             ("nothing runs at rest", self.test_nothing_runs_at_rest),
         ]
         return out
@@ -895,7 +939,9 @@ class Live:
         if not self.titlebar:
             self.notes.append("the test window has no titlebar here (not a floating workspace): "
                               "titlebar drags could not be tested")
+        assist = self.setting("assist")
         try:
+            self.setting("assist", "false")
             for name, test in self.tests():
                 if words and not any(w in name for w in words):
                     continue
@@ -914,6 +960,7 @@ class Live:
                     self.release_super()
                     time.sleep(0.2)
         finally:
+            self.setting("assist", assist)
             self.clean_up()
         return all(ok for _, ok, _ in self.results)
 

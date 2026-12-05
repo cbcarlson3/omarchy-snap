@@ -5,8 +5,8 @@ Windows-style snapping for floating windows on [Omarchy](https://omarchy.org/).
 Drag a floating window to a screen edge or corner. A see-through box shows where it will land. Let go and it
 snaps there. Drag it away again and it gets its old size back.
 
-It is small on purpose: one Lua file, one small shell plugin for the box, no keys to learn, no settings window.
-Nothing runs while you are not dragging a window.
+It is small on purpose: one Lua file, one shell plugin for the box and window chooser, no keys to learn, no settings window.
+The drag detector and window previews do no work at rest.
 
 ![A window dragged to the screen edges and corners: a see-through box shows where it will land, and it snaps there when let go](media/demo.webp)
 
@@ -23,6 +23,14 @@ Drag a window by its titlebar, or hold `SUPER` and drag it from anywhere. Let go
 
 Only the pointer counts, like in Windows. A window that hangs off the screen does not snap by itself.
 
+**Snap Assist.** Release a window at a side or corner and thumbnails of the other windows on that
+workspace and monitor appear automatically. Click a thumbnail once to snap that window into the space
+on the opposite side, in the same row. For example, a top-left corner snap offers the top-right quarter.
+You can also use the arrow keys or Tab and press Enter. Esc or a click outside dismisses the chooser.
+Full-width and centre-third snaps have no opposite side.
+
+![Field Journal snapped left, with four window previews spaced across the other half of the desktop](media/snap-assist.png)
+
 **Wide screens (21:9 and wider)** get thirds instead of halves. The left and right edges give a third. The bottom
 edge gives the rest: its middle is the centre third, and either side of the middle is two thirds.
 
@@ -33,7 +41,7 @@ the second one fills what is left, with the usual gap, instead of overlapping th
 sides, and to the sides of the screen. Handy for lining up a few small windows on a big screen.
 
 Snapped windows keep your Omarchy gaps and leave room for the bar. The box takes its colour from your theme.
-Tiled windows are left alone.
+Choosing a tiled window in Snap Assist floats it so it fits the selected space.
 
 ## What it needs
 
@@ -85,6 +93,7 @@ Everything works without a settings file. To change something, copy
 | `thirds` | `auto` | Thirds instead of halves: `auto` (wide screens only), `on`, `off` |
 | `fill_leftover` | `on` | A window snapped beside a snapped one fills the space left over |
 | `restore_size` | `on` | Dragging a snapped window away gives it its old size back |
+| `assist` | `on` | Show the other windows after a side or corner snap |
 | `preview` | `on` | Show the see-through box while dragging |
 | `preview_opacity` | `32` | How solid the box is, in percent. `0` = just an outline |
 | `magnet` | `off` | Windows stick to each other and to the screen sides (Hyprland's own edge snapping) |
