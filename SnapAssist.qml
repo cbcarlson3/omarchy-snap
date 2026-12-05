@@ -185,7 +185,12 @@ PanelWindow {
         Item {
           id: card
           anchors.centerIn: parent
-          width: Math.min(tile.maxWidth, tile.maxHeight * tile.aspect)
+          // Fit the image first, then add its border. Even a very thin window
+          // has its full preview area inside the frame.
+          readonly property real inset: Math.min(Style.space(3), tile.maxWidth / 4, tile.maxHeight / 4)
+          readonly property real previewWidth: Math.min(tile.maxWidth - 2 * inset,
+            (tile.maxHeight - 2 * inset) * tile.aspect)
+          width: previewWidth + 2 * inset
           height: frame.height + Style.space(6) + caption.height
 
           RectangularShadow {
@@ -198,7 +203,7 @@ PanelWindow {
           Rectangle {
             id: frame
             width: parent.width
-            height: width / tile.aspect
+            height: card.previewWidth / tile.aspect + 2 * card.inset
             radius: Style.space(5)
             color: Commons.Color.popups.background
             border.color: Qt.alpha(Commons.Color.accent, tile.selected ? 1 : 0.65)
@@ -214,8 +219,7 @@ PanelWindow {
             ScreencopyView {
               id: capture
               anchors.centerIn: parent
-              readonly property real inset: Style.space(3)
-              width: Math.max(0, Math.min(frame.width - 2 * inset, (frame.height - 2 * inset) * tile.aspect))
+              width: card.previewWidth
               height: width / tile.aspect
               constraintSize: Qt.size(tile.maxWidth, tile.maxHeight)
               property bool stoppedCapture: false
