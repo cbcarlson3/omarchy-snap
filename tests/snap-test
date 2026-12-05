@@ -18,6 +18,7 @@ the button is let go, that each zone gives the right box, and that nothing
 keeps running afterwards. Exit code 0 means everything passed.
 """
 import json
+import math
 import os
 import shutil
 import socket
@@ -283,7 +284,7 @@ class Screen:
         bar = self.bar if titlebar else 0
 
         def r(n):
-            return int(n + 0.5)
+            return math.floor(n + 0.5)
         return [r(x + self.border), r(y + self.border + bar)], [r(w - 2 * self.border), r(h - 2 * self.border - bar)]
 
     def spot(self, zone):
@@ -871,15 +872,18 @@ class Live:
             time.sleep(0.35)
             self.expect("edge-snap-assist" in hypr("j/layers"), "the companion chooser did not open")
             self.shot("snap-assist")
-            x, y, w, h = self.screen.box("right")
+            x, y, w, h = self.screen.box("top-right")
             self.mouse.goto(x + w / 2, y + h / 2)
             self.mouse.button(True)
             time.sleep(0.05)
             self.mouse.button(False)
             time.sleep(0.35)
             c = client(self.helper)
-            self.expect((c["at"], c["size"]) == self.screen.window("right", self.titlebar),
-                        "the selected window did not land in the opposite half")
+            # The companion fills the distance between the rounded horizontal edges.
+            width = math.floor(x + w + 0.5) - math.floor(x + 0.5)
+            expected = self.screen.window("top-right", self.titlebar, box=(x, y, width, h))
+            self.expect((c["at"], c["size"]) == expected,
+                        "the selected window did not land in the top-right quarter")
             self.expect(active_address() == self.helper, "the selected window did not take focus")
             self.expect("edge-snap-assist" not in hypr("j/layers"), "the chooser stayed open")
             return "corner drop opened the chooser, one click placed and focused the tiled companion"

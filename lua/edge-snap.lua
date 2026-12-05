@@ -431,7 +431,7 @@ end
 
 local function make_offer(w, m, outer)
   if not set.assist or not outer or not w.workspace then return end
-  local ax, ay, aw, ah, gap = work(m)
+  local ax, _, aw, _, gap = work(m)
   local at_left = math.abs(outer[1] - ax) < 1
   local at_right = math.abs(outer[1] + outer[3] - ax - aw) < 1
   if at_left == at_right then return end  -- full width or centre third
@@ -439,7 +439,7 @@ local function make_offer(w, m, outer)
   local right = at_right and outer[1] - gap or ax + aw
   if f(right) <= f(left) then return end
   local o = { anchor = w.address, workspace = w.workspace.id, monitor = m.name,
-    rect = { f(left), f(ay), f(right) - f(left), f(ay + ah) - f(ay) }, allowed = {} }
+    rect = { f(left), f(outer[2]), f(right) - f(left), f(outer[4]) }, allowed = {} }
   local candidates = {}
   for _, n in ipairs(hl.get_windows()) do
     if n.address ~= w.address and eligible(n, o) then

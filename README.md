@@ -25,8 +25,9 @@ Only the pointer counts, like in Windows. A window that hangs off the screen doe
 
 **Snap Assist.** Release a window at a side or corner and thumbnails of the other windows on that
 workspace and monitor appear automatically. Click a thumbnail once to snap that window into the space
-on the opposite side. You can also use the arrow keys or Tab and press Enter. Esc or a click outside
-dismisses the chooser. Full-width and centre-third snaps have no opposite side.
+on the opposite side, in the same row. For example, a top-left corner snap offers the top-right quarter.
+You can also use the arrow keys or Tab and press Enter. Esc or a click outside dismisses the chooser.
+Full-width and centre-third snaps have no opposite side.
 
 ![Field Journal snapped left, with four window previews spaced across the other half of the desktop](media/snap-assist.png)
 

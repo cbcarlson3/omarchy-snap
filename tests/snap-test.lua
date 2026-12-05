@@ -528,8 +528,20 @@ for _, case in ipairs({
   local W, _, w, token = offer_world(nil, case[2], 0, case.seated)
   check("assist: corner drop offers " .. case[1], token and W.sent[#W.sent - 1]:match(" 0xbbb$"))
   _G.edge_snap.pick(token, w.address)
-  eq("assist: click places " .. case[1] .. " on the opposite side", geometry(w), "12,68 749x784")
+  eq("assist: click places " .. case[1] .. " in the opposite corner", geometry(w), "12,68 749x370")
   check("assist: selected companion is floating", w.floating and w.fullscreen == 0)
+end
+
+for _, corner in ipairs({
+  { "top-left",     0,    0, "773 36 753 404",  "775,68 749x370" },
+  { "top-right",    1535, 0, "10 36 753 404",   "12,68 749x370" },
+  { "bottom-left",  0,  863, "773 450 753 404", "775,482 749x370" },
+  { "bottom-right", 1535, 863, "10 450 753 404", "12,482 749x370" },
+}) do
+  local W, _, w, token = offer_world(nil, nil, corner[3], false, corner[2])
+  check("assist: " .. corner[1] .. " offers the opposite quarter", token and W:last_sent():match(corner[4] .. "$"))
+  _G.edge_snap.pick(token, w.address)
+  eq("assist: " .. corner[1] .. " companion matches the offered quarter", geometry(w), corner[5])
 end
 
 do
