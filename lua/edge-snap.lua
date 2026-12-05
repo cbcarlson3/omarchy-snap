@@ -487,6 +487,7 @@ local function pick(token, address)
   if not w.floating then hl.dispatch(hl.dsp.window.float({ window = w, action = "on" })) end
   if not usable(w) then return end
   snap_to_rect(w, o.rect)
+  hl.dispatch(hl.dsp.window.alter_zorder({ window = w, mode = "top" }))
   hl.dispatch(hl.dsp.focus({ window = w }))
 end
 

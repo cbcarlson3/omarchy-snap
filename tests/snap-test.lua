@@ -304,6 +304,7 @@ local function new_world(opts)
   -- rounded on its own (halves away from zero), so across the zero line it
   -- comes out 1 px too big.
   local function away(n) return n >= 0 and math.floor(n + 0.5) or -math.floor(-n + 0.5) end
+  function hl.dsp.window.alter_zorder(spec) return function() W.raised = target(spec) end end
   function hl.dsp.window.float(spec)
     return function() target(spec).floating = spec.action == "on" end
   end
@@ -509,6 +510,7 @@ do
   eq("assist: stale or unoffered picks do nothing", geometry(companion), "20,70 300x210")
   _G.edge_snap.pick(token, companion.address)
   eq("assist: companion lands in offered half", geometry(companion), "12,68 749x784")
+  eq("assist: selected companion is on top", W.raised, companion)
   eq("assist: pick keeps the anchor in place", geometry(anchor), "775,68 749x784")
   check("assist: remembers companion's floating size", read("edge-snap-sizes"):find("300 210", 1, true))
   eq("assist: accepted pick closes the offer", W:last_sent(), "edge-snap assist-close " .. token)
