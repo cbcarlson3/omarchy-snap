@@ -767,7 +767,8 @@ local function on_active(w)
   local address = w and w.address or nil
   local again = address ~= nil and address == active
   active = address
-  if offer and address and address ~= offer.anchor then close_offer() end
+  -- Taking layer focus can briefly reactivate a window underneath the chooser.
+  -- Outside clicks and new drags dismiss the offer directly.
 
   if drag then
     -- Probably the drag ending: check the button now, not at the next tick.

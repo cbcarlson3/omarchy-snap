@@ -508,6 +508,7 @@ do
   _G.edge_snap.pick("stale", companion.address)
   _G.edge_snap.pick(token, "0xccc")
   eq("assist: stale or unoffered picks do nothing", geometry(companion), "20,70 300x210")
+  W:focus(companion)  -- Hyprland can refocus the window under the chooser
   _G.edge_snap.pick(token, companion.address)
   eq("assist: companion lands in offered half", geometry(companion), "12,68 749x784")
   eq("assist: selected companion is on top", W.raised, companion)
