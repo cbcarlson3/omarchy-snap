@@ -263,6 +263,12 @@ local function new_world(opts)
     end
   end
   function hl.get_window(selector) return W.windows[(selector:gsub("^address:", ""))] end
+  function hl.get_windows()
+    local list = {}
+    for _, w in pairs(W.windows) do list[#list + 1] = w end
+    return list
+  end
+  function hl.dsp.focus(spec) return function() W:focus(target(spec)) end end
   function hl.get_active_window() return W.active end
   function hl.get_cursor_pos() return { x = W.cursor.x, y = W.cursor.y } end
   function hl.get_monitor_at_cursor() return W:monitor_at(W.cursor.x, W.cursor.y) end
@@ -278,6 +284,12 @@ local function new_world(opts)
     W.serial = W.serial + 1
     table.insert(W.timers, { at = W.now + o.timeout, fn = fn, id = W.serial })
     return {}
+  end
+  function hl.bind(key, fn, opts)
+    local binding = { pressed = fn, opts = opts }
+    function binding:set_enabled(enabled) self.enabled = enabled end
+    W.click_binding = binding
+    return binding
   end
   function hl.layer_rule() return {} end
   function hl.dispatch(d) return d() end
@@ -465,6 +477,56 @@ do
   end
   eq("resting at 120 different sub-pixel spots: never taken for a let-go", ended, 0)
   eq("resting at 120 different sub-pixel spots: window never creeps", crept, 0)
+end
+
+-- The offer is tied to one real drop. The companion uses the same placement
+-- and restore path as a dragged window, even if the picker sends a late click.
+local function offer_world(settings)
+  local W = new_world({ settings = settings })
+  local companion = W:window("0xbbb", 20, 70, 300, 210)
+  W:window("0xccc", 10, 20, 300, 200, { workspace = { id = 2 } })
+  W:window("0xddd", 30, 40, 200, 100, { pinned = true })
+  local anchor = grabbed(W)
+  W:glide_to(1600, 430, 500)
+  W:release()
+  W:run(2)
+  return W, anchor, companion, W:last_sent():match("^edge%-snap assist%-open (%x+) ")
+end
+
+do
+  local W, anchor, companion, token = offer_world()
+  check("assist: a side drop offers the left slot", token and W:last_sent():match("eDP%-1 10 36 753 818$"))
+  check("assist: only the eligible companion is listed", W.sent[#W.sent - 1]:match(" 0xbbb$"))
+  _G.edge_snap.pick("stale", companion.address)
+  _G.edge_snap.pick(token, "0xccc")
+  eq("assist: stale or unoffered picks do nothing", geometry(companion), "20,70 300x210")
+  _G.edge_snap.pick(token, companion.address)
+  eq("assist: companion lands in offered half", geometry(companion), "12,68 749x784")
+  eq("assist: pick keeps the anchor in place", geometry(anchor), "775,68 749x784")
+  check("assist: remembers companion's floating size", read("edge-snap-sizes"):find("300 210", 1, true))
+  eq("assist: accepted pick closes the offer", W:last_sent(), "edge-snap assist-close " .. token)
+  companion.at.x = 60
+  _G.edge_snap.pick(token, companion.address)
+  eq("assist: second click cannot move it back", companion.at.x, 60)
+end
+
+do
+  local W, anchor, companion, token = offer_world()
+  check("assist: outside click passes through", W.click_binding.opts.non_consuming)
+  W.click_binding.pressed()  -- pointer is still over the anchor
+  check("assist: stops listening for outside clicks", not W.click_binding.enabled)
+  _G.edge_snap.pick(token, companion.address)
+  eq("assist: cancelling preserves companion", geometry(companion), "20,70 300x210")
+  W, anchor, companion, token = offer_world()
+  anchor.at.y = anchor.at.y + 20
+  _G.edge_snap.pick(token, companion.address)
+  eq("assist: anchor moved before pick", geometry(companion), "20,70 300x210")
+  W, anchor, companion, token = offer_world()
+  W.snap("left")
+  _G.edge_snap.pick(token, companion.address)
+  eq("assist: manual resnap invalidates the old offer", geometry(companion), "20,70 300x210")
+  W, anchor, companion, token = offer_world("assist = off\n")
+  eq("assist: can be disabled independently of preview", token, nil)
 end
 
 -- Let go at the right edge without moving: snapped at once.

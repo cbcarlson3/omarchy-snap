@@ -849,6 +849,39 @@ class Live:
         finally:
             self.close_helper()
 
+    def test_snap_assist(self):
+        # Enter selects a real window. Only drive the picker on a workspace
+        # containing our throwaway windows, where that choice is unambiguous.
+        workspace = client(self.window)["workspace"]["id"]
+        if any(c["workspace"]["id"] == workspace and c["address"] != self.window for c in clients()):
+            self.notes.append("Snap Assist needs an empty workspace for its two throwaway windows")
+            return "skipped (workspace has other windows)"
+        thirds = self.setting("thirds")
+        try:
+            self.setting("thirds", '"off"')
+            self.open_helper(False)
+            self.setting("assist", "true")
+            self.reset()
+            self.press_titlebar()
+            self.mouse.glide_to(*self.screen.spot("left"), 0.5)
+            time.sleep(0.2)
+            self.let_go()
+            time.sleep(0.35)
+            self.expect("edge-snap-assist" in hypr("j/layers"), "the companion chooser did not open")
+            self.shot("snap-assist")
+            subprocess.run(["wtype", "-k", "Return"], check=True)
+            time.sleep(0.35)
+            c = client(self.helper)
+            self.expect((c["at"], c["size"]) == self.screen.window("right", self.titlebar),
+                        "the selected window did not land in the opposite half")
+            self.expect(active_address() == self.helper, "the selected window did not take focus")
+            self.expect("edge-snap-assist" not in hypr("j/layers"), "the chooser stayed open")
+            return "Enter placed and focused the companion"
+        finally:
+            self.setting("assist", "false")
+            self.setting("thirds", f'"{thirds}"')
+            self.close_helper()
+
     def test_nothing_runs_at_rest(self):
         self.reset()
         time.sleep(2.2)                      # let the short look after a focus change run out
@@ -880,6 +913,7 @@ class Live:
                 for z in ("left-third", "center-third", "right-two-thirds")]
         out += [
             ("magnet: windows stick to each other", self.test_magnet),
+            ("snap assist: choose a companion window", self.test_snap_assist),
             ("nothing runs at rest", self.test_nothing_runs_at_rest),
         ]
         return out
@@ -895,7 +929,9 @@ class Live:
         if not self.titlebar:
             self.notes.append("the test window has no titlebar here (not a floating workspace): "
                               "titlebar drags could not be tested")
+        assist = self.setting("assist")
         try:
+            self.setting("assist", "false")
             for name, test in self.tests():
                 if words and not any(w in name for w in words):
                     continue
@@ -914,6 +950,7 @@ class Live:
                     self.release_super()
                     time.sleep(0.2)
         finally:
+            self.setting("assist", assist)
             self.clean_up()
         return all(ok for _, ok, _ in self.results)
 

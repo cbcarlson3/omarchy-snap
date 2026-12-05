@@ -45,6 +45,7 @@ local set = {
   thirds = "auto",       -- thirds instead of halves: "auto" (wide screens only), "on", "off"
   fill_leftover = true,  -- a window snapped beside a snapped one fills the space left over
   restore_size = true,   -- dragging a snapped window away gives it its old size back
+  assist = true,          -- offer a second floating window after a side snap
   preview = true,        -- show the see-through box while dragging
   preview_opacity = 32,  -- how solid the box is, in percent (0 = outline only)
   magnet = false,        -- a dragged window sticks to the sides of other windows and of the screen
@@ -376,9 +377,7 @@ local function target(where, m, w)
   return r
 end
 
-local function snap(w, where, m)
-  local r = target(where, m, w)
-  if not r then return end
+local function snap_to_rect(w, r)
   -- The border and titlebar are drawn outside the window, so leave room for them.
   local border = border_size()
   local bar = titlebar(w)
@@ -390,6 +389,109 @@ local function snap(w, where, m)
                          ow = old and old.ow or w.size.x, oh = old and old.oh or w.size.y }
   save_sizes()
   place(w, x, y, width, height)
+end
+
+local function snap(w, where, m)
+  local r = target(where, m, w)
+  if r then snap_to_rect(w, r) end
+  return r
+end
+
+-- An offer is valid only for the drop that created it. QML sends the address
+-- back after the window list may have changed; only Lua moves windows.
+local offer, outside_click
+local function assist_event(message)
+  hl.dispatch(hl.dsp.event("edge-snap assist-" .. message))
+end
+
+local function close_offer(token)
+  if offer and (not token or offer.token == token) then
+    local old = offer
+    offer = nil
+    outside_click:set_enabled(false)
+    assist_event("close " .. old.token)
+  end
+end
+
+-- The layer only covers the companion slot. A non-consuming click binding
+-- lets the original click through to the app (or wallpaper) that dismissed it.
+outside_click = hl.bind("mouse:272", function()
+  if not offer then return end
+  local p, r = hl.get_cursor_pos(), offer.rect
+  if p and (p.x < r[1] or p.y < r[2] or p.x >= r[1] + r[3] or p.y >= r[2] + r[4]) then
+    close_offer()
+  end
+end, { non_consuming = true, ignore_mods = true })
+outside_click:set_enabled(false)
+
+local function eligible(w, o)
+  return w and usable(w) and w.mapped ~= false and not w.hidden and not w.pinned
+    and w.workspace and w.workspace.id == o.workspace and w.monitor and w.monitor.name == o.monitor
+end
+
+local function available(o, anchor, m)
+  local ax, _, aw = work(m)
+  local border = border_size()
+  for address in pairs(snapped) do
+    local n = address ~= anchor.address and find(address) or nil
+    if eligible(n, o) then
+      local left, right = n.at.x - border, n.at.x + n.size.x + border
+      local at_left, at_right = math.abs(left - ax) <= 3, math.abs(right - ax - aw) <= 3
+      local r = o.rect
+      if at_left ~= at_right and right > r[1] + 1 and left < r[1] + r[3] - 1
+        and n.at.y - border - titlebar(n) < r[2] + r[4] and n.at.y + n.size.y + border > r[2] then
+        return false
+      end
+    end
+  end
+  return true
+end
+
+local function make_offer(w, where, m, outer)
+  if not set.assist or not outer or (where ~= "left" and where ~= "right") then return end
+  local ax, ay, aw, ah, gap = work(m)
+  local left = where == "left" and outer[1] + outer[3] + gap or ax
+  local right = where == "right" and outer[1] - gap or ax + aw
+  if right - left < FILL_MIN or not w.workspace then return end
+  local o = { anchor = w.address, workspace = w.workspace.id, monitor = m.name,
+    rect = { f(left), f(ay), f(right) - f(left), f(ay + ah) - f(ay) }, allowed = {} }
+  if not available(o, w, m) then return end
+  local candidates = {}
+  for _, n in ipairs(hl.get_windows()) do
+    if n.address ~= w.address and eligible(n, o) and not snapped[n.address] then
+      candidates[#candidates + 1] = n
+    end
+  end
+  if #candidates == 0 then return end
+  table.sort(candidates, function(a, b) return (a.focus_history_id or 0) < (b.focus_history_id or 0) end)
+  o.token = string.format("%08x%08x", math.random(0, 0x7fffffff), math.random(0, 0x7fffffff))
+  offer = o
+  outside_click:set_enabled(true)
+  -- Socket2 limits individual event lengths. Keep every address, in batches.
+  local batch = {}
+  for i, n in ipairs(candidates) do
+    o.allowed[n.address] = true
+    batch[#batch + 1] = n.address
+    if #batch == 32 or i == #candidates then
+      assist_event("list " .. o.token .. " " .. table.concat(batch, ","))
+      batch = {}
+    end
+  end
+  assist_event(string.format("open %s %s %d %d %d %d", o.token, m.name, table.unpack(o.rect)))
+end
+
+local function pick(token, address)
+  local o = offer
+  if not o or o.token ~= token or not o.allowed[address] then return end
+  close_offer(token)
+  local w, anchor = find(address), find(o.anchor)
+  if not eligible(w, o) or not eligible(anchor, o) or snapped[address] then return end
+  local s = snapped[o.anchor]
+  if not s or math.abs(anchor.at.x - s.x) > 2 or math.abs(anchor.at.y - s.y) > 2
+    or math.abs(anchor.size.x - s.w) > 2 or math.abs(anchor.size.y - s.h) > 2 then return end
+  if not available(o, anchor, anchor.monitor) then return end
+  snap_to_rect(w, o.rect)
+  hl.dispatch(hl.dsp.focus({ window = w }))
 end
 
 -- Show the preview box at r = { x, y, width, height }, or hide it (r = nil).
@@ -458,6 +560,7 @@ end
 
 -- A drag was confirmed: start following it.
 local function begin(w, c)
+  close_offer()
   watch = nil
   -- A window resized by hand since it was snapped is no longer "snapped".
   local s = snapped[w.address]
@@ -490,7 +593,8 @@ local function finish(w, at, why)
   local s = snapped[d.address]
   local did = "none"
   if where then
-    snap(w, where, m)
+    local outer = snap(w, where, m)
+    make_offer(w, where, m, outer)
     did = where
   elseif s and far and not set.restore_size then
     forget(d.address)
@@ -666,6 +770,7 @@ local function on_active(w)
   local address = w and w.address or nil
   local again = address ~= nil and address == active
   active = address
+  if offer and address and address ~= offer.anchor then close_offer() end
 
   if drag then
     -- Probably the drag ending: check the button now, not at the next tick.
@@ -689,8 +794,21 @@ end)
 -- A closed window is forgotten. ("window.close" still knows the address;
 -- by "window.destroy" it is gone.)
 hl.on("window.close", function(w)
-  if w and w.address then pcall(forget, w.address) end
+  if not w or not w.address then return end
+  if offer then
+    offer.allowed[w.address] = nil
+    if offer.anchor == w.address or not next(offer.allowed) then close_offer() end
+  end
+  pcall(forget, w.address)
 end)
+
+for _, event in ipairs({ "workspace.active", "workspace.special_active", "monitor.focused", "monitor.layout_changed" }) do
+  hl.on(event, function() close_offer() end)
+end
+hl.on("window.move_to_workspace", function(w)
+  if offer and w and (w.address == offer.anchor or offer.allowed[w.address]) then close_offer() end
+end)
+hl.layer_rule({ match = { namespace = "^edge-snap-assist$" }, no_anim = true, animation = "none" })
 
 -- The box draws itself in and out, so Hyprland should not add its own fade.
 hl.layer_rule({ match = { namespace = "^edge-snap-preview$" }, no_anim = true, animation = "none" })
@@ -727,11 +845,13 @@ end)
 -- For trying things by hand and for the tests (tests/snap-test):
 --   hyprctl eval 'edge_snap.snap("right")'
 _G.edge_snap = {
+  pick = pick,
+  cancel = function(token) if token then close_offer(token) end end,
   zone = zone,
   settings = set,
   snap = function(where)
     local w = hl.get_active_window()
-    if w and usable(w) and w.monitor then snap(w, where, w.monitor) end
+    if w and usable(w) and w.monitor and snap(w, where, w.monitor) then close_offer() end
   end,
   stats = function()
     return string.format("ticks=%d asks=%d state=%s", stats.ticks, stats.asks,
